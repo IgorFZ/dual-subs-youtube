@@ -4,15 +4,15 @@ Extensão leve e open-source (Manifest V3, zero dependências) para exibir **dua
 
 > **English summary:** Lightweight, zero-dependency Manifest V3 extension that displays any two YouTube subtitle tracks simultaneously (including two auto-translated languages at once), with accessible YouTube-native in-player controls and full text styling.
 
-![Demonstração animada do Dual Subs for YouTube](assets/demo.gif)
+![Demonstração animada do Dual Subs for YouTube](docs/assets/demo.gif)
 
-<sub>Demonstração gravada localmente com os arquivos reais da extensão (<code>styles.css</code> + <code>content.js</code>) em um player simulado.</sub>
+<sub>Demonstração gravada localmente com os arquivos reais da extensão (<code>src/content/dual-subs.css</code> + <code>src/content/dual-subs.js</code>) em um player simulado.</sub>
 
 ## Capturas
 
 | Legendas simultâneas | Aba Legendas | Aba Estilo (2 colunas, sem rolagem) |
 |---|---|---|
-| ![Duas legendas ativas](assets/preview-dual.png) | ![Aba Legendas](assets/panel-subs.png) | ![Aba Estilo](assets/panel-style.png) |
+| ![Duas legendas ativas](docs/assets/preview-dual.png) | ![Aba Legendas](docs/assets/panel-subs.png) | ![Aba Estilo](docs/assets/panel-style.png) |
 
 ## Recursos
 
@@ -48,15 +48,38 @@ Extensão leve e open-source (Manifest V3, zero dependências) para exibir **dua
 ## Estrutura do projeto
 
 ```text
-├── manifest.json       # Configuração Manifest V3 (v1.4.2)
-├── injected.js         # Mundo MAIN: lê faixas e intercepta /api/timedtext (PO token)
-├── content.js          # Overlay das legendas, painel acessível e fallback por slot
-├── background.js       # Service worker com fila e tradução em lote (fallback)
-├── styles.css          # Estilos do overlay e do painel no player
-├── popup.html/css/js   # Popup compacto na barra de ferramentas
-├── assets/             # GIF animado e capturas usadas no README
-└── icons/              # Ícones 16px, 48px e 128px
+├── manifest.json                 # Configuração Manifest V3 (v1.5.0)
+├── _locales/                     # Traduções (en padrão, pt_BR)
+│   ├── en/messages.json
+│   └── pt_BR/messages.json
+├── src/
+│   ├── background/
+│   │   └── service-worker.js     # Fila e tradução em lote (fallback)
+│   ├── content/
+│   │   ├── main-world.js         # Mundo MAIN: lê faixas e intercepta /api/timedtext
+│   │   ├── dual-subs.js          # Overlay, painel acessível, fallback por slot e i18n
+│   │   └── dual-subs.css         # Estilos do overlay e do painel no player
+│   └── popup/
+│       ├── popup.html            # Popup compacto na barra de ferramentas
+│       ├── popup.css             # Estilos do popup
+│       └── popup.js              # Lógica do popup
+├── icons/                        # Ícones 16px, 48px e 128px
+├── docs/
+│   ├── PRIVACY.md                # Política de privacidade (EN + PT-BR)
+│   ├── CHROME_WEB_STORE.md       # Kit de publicação na Chrome Web Store
+│   ├── assets/                   # GIF animado e capturas do README
+│   └── store/                    # Screenshots e promo tiles nas dimensões da loja
+└── scripts/
+    └── build.py                  # Gera o .zip limpo em release/
 ```
+
+## Gerar pacote para Chrome Web Store
+
+```bash
+python3 scripts/build.py
+```
+
+O pacote limpo será gerado em `release/dual-subs-youtube-v1.5.0.zip`. Consulte [docs/CHROME_WEB_STORE.md](docs/CHROME_WEB_STORE.md) e [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Privacidade
 

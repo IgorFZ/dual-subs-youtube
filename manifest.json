@@ -18,7 +18,7 @@
   },
   "action": {
     "default_title": "__MSG_extName__",
-    "default_popup": "popup.html",
+    "default_popup": "src/popup/popup.html",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",
@@ -26,7 +26,7 @@
     }
   },
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "src/background/service-worker.js"
   },
   "content_scripts": [
     {
@@ -34,7 +34,7 @@
         "https://www.youtube.com/*"
       ],
       "js": [
-        "injected.js"
+        "src/content/main-world.js"
       ],
       "world": "MAIN",
       "run_at": "document_start"
@@ -44,10 +44,10 @@
         "https://www.youtube.com/*"
       ],
       "js": [
-        "content.js"
+        "src/content/dual-subs.js"
       ],
       "css": [
-        "styles.css"
+        "src/content/dual-subs.css"
       ],
       "run_at": "document_idle"
     }

@@ -3,7 +3,7 @@
 Textos, justificativas de permissão, declarações de privacidade e assets prontos para copiar e colar no **Chrome Web Store Developer Dashboard**.
 
 > **URL pública da Política de Privacidade (já no GitHub):**
-> `https://github.com/IgorFZ/dual-subs-youtube/blob/main/PRIVACY.md`
+> `https://github.com/IgorFZ/dual-subs-youtube/blob/main/docs/PRIVACY.md`
 
 ---
 
@@ -100,18 +100,18 @@ Extensão independente e open-source. Não afiliada, endossada ou patrocinada pe
 
 ---
 
-## 3. Assets em `store/` (RGB PNG sem canal alfa)
+## 3. Assets em `docs/store/` (RGB PNG sem canal alfa)
 
 | Arquivo | Dimensão | Uso na Chrome Web Store |
 |---|---|---|
 | `icons/icon128.png` | `128×128` | Ícone da loja (pelo `manifest.json`) |
-| `store/cws-1-dual-subtitles.png` | `1280×800` | Screenshot 1 — Duas legendas ativas |
-| `store/cws-2-languages-panel.png` | `1280×800` | Screenshot 2 — Aba Legendas + botão `CC²` |
-| `store/cws-3-style-panel.png` | `1280×800` | Screenshot 3 — Aba Estilo em 2 colunas sem scroll |
-| `store/cws-4-popup.png` | `1280×800` | Screenshot 4 — Popup rápido |
-| `store/promo-small-440x280.png` | `440×280` | Small Promo Tile |
-| `store/promo-marquee-1400x560.png` | `1400×560` | Marquee Promo Tile (opcional) |
-| `assets/demo.gif` | `860×484` | GIF animado (`281 KB`) para README/GitHub |
+| `docs/store/cws-1-dual-subtitles.png` | `1280×800` | Screenshot 1 — Duas legendas ativas |
+| `docs/store/cws-2-languages-panel.png` | `1280×800` | Screenshot 2 — Aba Legendas + botão `CC²` |
+| `docs/store/cws-3-style-panel.png` | `1280×800` | Screenshot 3 — Aba Estilo em 2 colunas sem scroll |
+| `docs/store/cws-4-popup.png` | `1280×800` | Screenshot 4 — Popup rápido |
+| `docs/store/promo-small-440x280.png` | `440×280` | Small Promo Tile |
+| `docs/store/promo-marquee-1400x560.png` | `1400×560` | Marquee Promo Tile (opcional) |
+| `docs/assets/demo.gif` | `860×484` | GIF animado (`281 KB`) para README/GitHub |
 
 *(Nota: se publicar com idioma padrão **English**, recomendamos opcionalmente subir também capturas do painel em inglês na aba padrão e usar `cws-2/3/4` na localização PT-BR.)*
 
@@ -119,5 +119,5 @@ Extensão independente e open-source. Não afiliada, endossada ou patrocinada pe
 
 ## 4. Pacote pronto para upload
 
-- `release/dual-subs-youtube-v1.5.0.zip` (anexado na Release **`v1.5.0`** no GitHub)
+- `release/dual-subs-youtube-v1.5.0.zip` (gerado por `python3 scripts/build.py` e anexado na Release **`v1.5.0`** no GitHub)
 - `manifest.json` com `description` de **119 caracteres** (dentro do limite de 132!), `default_locale: "en"`, `_locales/en` + `_locales/pt_BR`, `minimum_chrome_version: "111"` e permissões mínimas!
