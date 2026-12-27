@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dual Subs for YouTube</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <main class="card">
+    <header class="header">
+      <div class="brand">
+        <img src="icons/icon48.png" alt="Ícone Dual Subs" class="logo" />
+        <div>
+          <h1 class="title">Dual Subs</h1>
+          <p class="subtitle" id="pair-summary">YouTube • v1.4.0</p>
+        </div>
+      </div>
+      <label class="switch" title="Ativar ou desativar legendas duplas">
+        <input type="checkbox" id="enabled-toggle" aria-label="Ativar legendas duplas" />
+        <span class="track"></span>
+      </label>
+    </header>
+
+    <section class="section" aria-label="Como usar">
+      <p class="hint">
+        Clique em <strong>CC²</strong> no player do YouTube para escolher idiomas e estilo.
+        Pressione <kbd>Alt</kbd> + <kbd>D</kbd> para ligar ou desligar rápido.
+      </p>
+    </section>
+
+    <section class="controls" aria-label="Ajustes rápidos">
+      <div class="row">
+        <div class="field">
+          <label for="size1">Fonte 1 <span id="size1-val">30px</span></label>
+          <input type="range" id="size1" min="12" max="60" step="1" />
+        </div>
+        <div class="field">
+          <label for="size2">Fonte 2 <span id="size2-val">30px</span></label>
+          <input type="range" id="size2" min="12" max="60" step="1" />
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="bottom">Altura <span id="bottom-val">100px</span></label>
+        <input type="range" id="bottom" min="20" max="260" step="2" />
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span id="status-msg" role="status" aria-live="polite">Salvo localmente</span>
+      <button type="button" id="reset-btn">Restaurar estilo</button>
+    </footer>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>
