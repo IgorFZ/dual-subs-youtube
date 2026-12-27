@@ -1138,6 +1138,7 @@
   function setPanelTab(tabName) {
     activeTab = tabName;
     if (!panelEl) return;
+    panelEl.classList.toggle('is-style-view', tabName === 'style');
     panelEl.querySelectorAll('.yt-ds-tab').forEach((btn) => {
       const selected = btn.dataset.tab === tabName;
       btn.classList.toggle('is-active', selected);
@@ -1279,91 +1280,88 @@
             <span class="yt-ds-preview-line is-secondary">Olá, mundo!</span>
           </div>
 
-          <div class="yt-ds-group">
-            <div class="yt-ds-group-title">Texto</div>
-            <div class="yt-ds-row-2 yt-ds-field">
-              <div>
-                <label class="yt-ds-label" for="yt-ds-font">Fonte</label>
-                <select id="yt-ds-font" class="yt-ds-select">
-                  <option value="roboto">Roboto</option>
-                  <option value="sans">Sem serifa</option>
-                  <option value="arial">Arial</option>
-                  <option value="verdana">Verdana</option>
-                  <option value="serif">Georgia (serifada)</option>
-                  <option value="mono">Monoespaçada</option>
-                </select>
+          <div class="yt-ds-style-grid">
+            <div class="yt-ds-style-col yt-ds-group is-col-top">
+              <div class="yt-ds-group-title">Texto</div>
+              <div class="yt-ds-row-2 yt-ds-field">
+                <div>
+                  <label class="yt-ds-label" for="yt-ds-font">Fonte</label>
+                  <select id="yt-ds-font" class="yt-ds-select">
+                    <option value="roboto">Roboto</option>
+                    <option value="sans">Sem serifa</option>
+                    <option value="arial">Arial</option>
+                    <option value="verdana">Verdana</option>
+                    <option value="serif">Georgia</option>
+                    <option value="mono">Monoespaçada</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="yt-ds-label" for="yt-ds-weight">Peso</label>
+                  <select id="yt-ds-weight" class="yt-ds-select">
+                    <option value="400">Normal</option>
+                    <option value="500">Médio</option>
+                    <option value="700">Negrito</option>
+                  </select>
+                </div>
               </div>
-              <div>
-                <label class="yt-ds-label" for="yt-ds-weight">Peso</label>
-                <select id="yt-ds-weight" class="yt-ds-select">
-                  <option value="400">Normal</option>
-                  <option value="500">Médio</option>
-                  <option value="700">Negrito</option>
-                </select>
-              </div>
-            </div>
 
-            <div class="yt-ds-row-2 yt-ds-field">
-              <div>
+              <div class="yt-ds-field">
                 <label class="yt-ds-label" for="yt-ds-size1"><span class="yt-ds-size1-name">Tamanho 1</span><span class="yt-ds-label-val yt-ds-size1-val"></span></label>
                 <input id="yt-ds-size1" type="range" class="yt-ds-range" min="12" max="60" step="1" />
               </div>
-              <div>
+
+              <div class="yt-ds-field">
                 <label class="yt-ds-label" for="yt-ds-size2"><span class="yt-ds-size2-name">Tamanho 2</span><span class="yt-ds-label-val yt-ds-size2-val"></span></label>
                 <input id="yt-ds-size2" type="range" class="yt-ds-range" min="12" max="60" step="1" />
               </div>
             </div>
-          </div>
 
-          <div class="yt-ds-group">
-            <div class="yt-ds-group-title">Cores e leitura</div>
-            <div class="yt-ds-row-2 yt-ds-field">
-              <div>
+            <div class="yt-ds-style-col yt-ds-group is-col-top">
+              <div class="yt-ds-group-title">Cores e leitura</div>
+              <div class="yt-ds-field">
                 <label class="yt-ds-label" for="yt-ds-color1"><span class="yt-ds-color1-name">Cor 1</span></label>
                 <div class="yt-ds-color-row">
                   <input id="yt-ds-color1" type="color" class="yt-ds-color-input" />
                   ${buildSwatchesHtml(PRIMARY_SWATCHES, 'primary')}
                 </div>
               </div>
-              <div>
+
+              <div class="yt-ds-field">
                 <label class="yt-ds-label" for="yt-ds-color2"><span class="yt-ds-color2-name">Cor 2</span></label>
                 <div class="yt-ds-color-row">
                   <input id="yt-ds-color2" type="color" class="yt-ds-color-input" />
                   ${buildSwatchesHtml(SECONDARY_SWATCHES, 'secondary')}
                 </div>
               </div>
-            </div>
 
-            <div class="yt-ds-field">
-              <label class="yt-ds-label" for="yt-ds-bg"><span>Opacidade do fundo</span><span class="yt-ds-label-val yt-ds-bg-val"></span></label>
-              <input id="yt-ds-bg" type="range" class="yt-ds-range" min="0" max="95" step="5" />
-            </div>
+              <div class="yt-ds-field">
+                <label class="yt-ds-label" for="yt-ds-bg"><span>Fundo</span><span class="yt-ds-label-val yt-ds-bg-val"></span></label>
+                <input id="yt-ds-bg" type="range" class="yt-ds-range" min="0" max="95" step="5" />
+              </div>
 
-            <div class="yt-ds-field">
-              <label class="yt-ds-check-row" for="yt-ds-outline">
-                <span>Contorno preto no texto</span>
-                <input id="yt-ds-outline" type="checkbox" />
-              </label>
+              <div class="yt-ds-field">
+                <label class="yt-ds-check-row" for="yt-ds-outline">
+                  <span>Contorno preto</span>
+                  <input id="yt-ds-outline" type="checkbox" />
+                </label>
+              </div>
             </div>
-
-            <div class="yt-ds-tip yt-ds-style-tip" role="note"></div>
           </div>
+
+          <div class="yt-ds-tip yt-ds-style-tip" role="note"></div>
 
           <div class="yt-ds-group">
             <div class="yt-ds-group-title">Posição</div>
-            <div class="yt-ds-row-2 yt-ds-field">
+            <div class="yt-ds-pos-row">
               <div>
                 <label class="yt-ds-label" for="yt-ds-bottom"><span>Altura</span><span class="yt-ds-label-val yt-ds-bottom-val"></span></label>
                 <input id="yt-ds-bottom" type="range" class="yt-ds-range" min="20" max="260" step="2" />
               </div>
               <div>
-                <label class="yt-ds-label" for="yt-ds-gap"><span>Espaço entre linhas</span><span class="yt-ds-label-val yt-ds-gap-val"></span></label>
+                <label class="yt-ds-label" for="yt-ds-gap"><span>Espaço</span><span class="yt-ds-label-val yt-ds-gap-val"></span></label>
                 <input id="yt-ds-gap" type="range" class="yt-ds-range" min="0" max="16" step="1" />
               </div>
-            </div>
-
-            <div class="yt-ds-actions">
-              <button type="button" class="yt-ds-btn-secondary yt-ds-reset">${ICON_RESET_SVG}<span>Restaurar estilo</span></button>
+              <button type="button" class="yt-ds-btn-secondary yt-ds-reset" title="Restaurar estilo padrão">${ICON_RESET_SVG}<span>Restaurar</span></button>
             </div>
           </div>
         </div>

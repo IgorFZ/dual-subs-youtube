@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Dual Subs for YouTube",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Combine any two YouTube subtitles simultaneously with automatic translation fallback, custom fonts, colors, and native-feeling in-player controls.",
   "permissions": [
     "storage"
