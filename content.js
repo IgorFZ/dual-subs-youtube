@@ -64,11 +64,11 @@
 
   // Consistent stroke inline SVG icons (zero Unicode glyph fallbacks)
   const ICON_CC2_SVG = `
-    <svg viewBox="0 0 32 24" fill="none" aria-hidden="true">
-      <rect x="1.5" y="4.5" width="22" height="16" rx="2.5" stroke="currentColor" stroke-width="2"/>
-      <text x="12.5" y="16" text-anchor="middle" fill="currentColor" font-family="Roboto, Arial, sans-serif" font-size="9.5" font-weight="700">CC</text>
-      <circle cx="25.5" cy="6.5" r="5.5" fill="#cc0022"/>
-      <text x="25.5" y="9.8" text-anchor="middle" fill="#ffffff" font-family="Roboto, Arial, sans-serif" font-size="8.2" font-weight="700">2</text>
+    <svg viewBox="0 0 34 24" width="34" height="24" fill="none" aria-hidden="true">
+      <rect x="1" y="3.5" width="24" height="17" rx="3" stroke="currentColor" stroke-width="2"/>
+      <text x="13" y="15.8" text-anchor="middle" fill="currentColor" font-family="Roboto, Arial, sans-serif" font-size="10.2" font-weight="800">CC</text>
+      <circle cx="27" cy="6.5" r="6" fill="#cc0022"/>
+      <text x="27" y="9.8" text-anchor="middle" fill="#ffffff" font-family="Roboto, Arial, sans-serif" font-size="9" font-weight="800">2</text>
     </svg>
   `;
 
@@ -1033,7 +1033,8 @@
       tracks.forEach((t) => {
         const opt = document.createElement('option');
         opt.value = t.vssId ? `vss:${t.vssId}` : `lang:${t.languageCode}`;
-        const autoSuffix = t.kind === 'asr' ? ' (gerada pelo YouTube)' : '';
+        const alreadyLabeledAuto = /autom|gerada|\(auto\)/i.test(t.name);
+        const autoSuffix = t.kind === 'asr' && !alreadyLabeledAuto ? ' (gerada pelo YouTube)' : '';
         opt.textContent = `${t.name}${autoSuffix}`;
         tracksGroup.appendChild(opt);
       });

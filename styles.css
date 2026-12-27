@@ -66,10 +66,11 @@
   justify-content: center !important;
   vertical-align: top !important;
   position: relative !important;
-  width: auto !important;
+  width: 48px !important;
   min-width: 48px !important;
   height: 100% !important;
-  padding: 0 7px !important;
+  padding: 0 !important;
+  margin: 0 !important;
   cursor: pointer !important;
   opacity: 0.92 !important;
   transition: opacity 0.14s ease !important;
@@ -86,19 +87,30 @@
 }
 
 .yt-dual-subs-btn .yt-dual-subs-badge {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 24px;
-  color: #ffffff;
+  position: relative !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 34px !important;
+  height: 24px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  color: #ffffff !important;
+  overflow: visible !important;
 }
 
+/* Override YouTube's .ytp-button svg padding/sizing rules so the icon never shrinks */
 .yt-dual-subs-btn .yt-dual-subs-badge svg {
-  width: 30px;
-  height: 22px;
-  display: block;
+  width: 34px !important;
+  height: 24px !important;
+  min-width: 34px !important;
+  min-height: 24px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  display: block !important;
+  overflow: visible !important;
+  box-sizing: content-box !important;
+  flex-shrink: 0 !important;
 }
 
 /* Flat red underline echoing YouTube's native CC active state */
@@ -106,7 +118,7 @@
   content: "";
   position: absolute;
   left: 3px;
-  right: 3px;
+  right: 7px;
   bottom: -4px;
   height: 3px;
   border-radius: 2px;
@@ -121,7 +133,7 @@
 
 /* Matte flat YouTube-aligned panel */
 .yt-dual-subs-panel {
-  --ds-surface: rgba(24, 24, 24, 0.96);
+  --ds-surface: #181818;
   --ds-surface-elev: #2b2b2b;
   --ds-surface-hover: #363636;
   --ds-divider: rgba(255, 255, 255, 0.12);
@@ -150,7 +162,7 @@
   font-family: "YouTube Noto", Roboto, Arial, Helvetica, sans-serif;
   font-size: 13px;
   line-height: 1.4;
-  z-index: 90;
+  z-index: 2050;
   opacity: 0;
   transform: translateY(6px);
   pointer-events: none;

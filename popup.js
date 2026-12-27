@@ -52,7 +52,7 @@ function shortChoice(choice) {
 function render() {
   enabledToggle.checked = Boolean(prefs.enabled);
   controlsWrap.classList.toggle('is-disabled', !prefs.enabled);
-  pairSummary.textContent = `${shortChoice(prefs.primaryChoice)} + ${shortChoice(prefs.secondaryChoice)} • v1.4.0`;
+  pairSummary.textContent = `${shortChoice(prefs.primaryChoice)} + ${shortChoice(prefs.secondaryChoice)} • v1.4.1`;
   size1.value = String(prefs.primarySize);
   size1Val.textContent = `${prefs.primarySize}px`;
   size2.value = String(prefs.secondarySize);
