@@ -4,6 +4,16 @@ Extensão leve e open-source (Manifest V3, zero dependências) para exibir **dua
 
 > **English summary:** Lightweight, zero-dependency Manifest V3 extension that displays any two YouTube subtitle tracks simultaneously (including two auto-translated languages at once), with accessible YouTube-native in-player controls and full text styling.
 
+![Demonstração animada do Dual Subs for YouTube](assets/demo.gif)
+
+<sub>Demonstração gravada localmente com os arquivos reais da extensão (<code>styles.css</code> + <code>content.js</code>) em um player simulado.</sub>
+
+## Capturas
+
+| Legendas simultâneas | Aba Legendas | Aba Estilo (2 colunas, sem rolagem) |
+|---|---|---|
+| ![Duas legendas ativas](assets/preview-dual.png) | ![Aba Legendas](assets/panel-subs.png) | ![Aba Estilo](assets/panel-style.png) |
+
 ## Recursos
 
 - **Qualquer combinação de 2 legendas:** nativa + nativa, nativa + traduzida, ou **traduzida + traduzida** (ex.: Albanês + Português ou Albanês + Inglês ao mesmo tempo).
@@ -37,12 +47,13 @@ Extensão leve e open-source (Manifest V3, zero dependências) para exibir **dua
 ## Estrutura do projeto
 
 ```text
-├── manifest.json       # Configuração Manifest V3 (v1.4.0)
+├── manifest.json       # Configuração Manifest V3 (v1.4.2)
 ├── injected.js         # Mundo MAIN: lê faixas e intercepta /api/timedtext (PO token)
 ├── content.js          # Overlay das legendas, painel acessível e fallback por slot
 ├── background.js       # Service worker com fila e tradução em lote (fallback)
 ├── styles.css          # Estilos do overlay e do painel no player
 ├── popup.html/css/js   # Popup compacto na barra de ferramentas
+├── assets/             # GIF animado e capturas usadas no README
 └── icons/              # Ícones 16px, 48px e 128px
 ```
 
