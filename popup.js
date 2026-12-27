@@ -1,19 +1,37 @@
 'use strict';
 
 const STORAGE_KEY = 'yt_dual_subs_prefs_v2';
+const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
+const ALLOWED_WEIGHTS = new Set(['400', '500', '700']);
+
+function t(key, fallback) {
+  try {
+    const val = chrome?.i18n?.getMessage?.(key);
+    return val || fallback;
+  } catch (_) {
+    return fallback;
+  }
+}
+
+function defaultSecondaryChoice() {
+  const lang = (navigator.language || 'en').split('-')[0].toLowerCase();
+  if (lang === 'en') return 'tlang:es';
+  return `tlang:${lang}`;
+}
 
 const DEFAULT_PREFS = {
   enabled: true,
   primaryChoice: 'lang:en',
-  secondaryChoice: 'tlang:pt',
+  secondaryChoice: defaultSecondaryChoice(),
   fontFamily: 'roboto',
   fontWeight: '500',
   primarySize: 30,
   secondarySize: 30,
   primaryColor: '#ffffff',
   secondaryColor: '#ffe69a',
-  bgOpacity: 74,
+  bgOpacity: 75,
   textOutline: false,
+  allowExternalFallback: true,
   lineGap: 6,
   bottomOffset: 100
 };
@@ -23,6 +41,7 @@ let undoPrefs = null;
 let undoTimer = null;
 
 const enabledToggle = document.getElementById('enabled-toggle');
+const enableSwitchLabel = document.getElementById('enable-switch-label');
 const controlsWrap = document.querySelector('.controls');
 const pairSummary = document.getElementById('pair-summary');
 const size1 = document.getElementById('size1');
@@ -33,26 +52,85 @@ const bottom = document.getElementById('bottom');
 const bottomVal = document.getElementById('bottom-val');
 const statusMsg = document.getElementById('status-msg');
 const resetBtn = document.getElementById('reset-btn');
+const manifestVersion = (() => {
+  try {
+    return chrome?.runtime?.getManifest?.().version || '1.5.0';
+  } catch (_) {
+    return '1.5.0';
+  }
+})();
+
+function clamp(num, min, max, fallback) {
+  const n = Number(num);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
 
 function mergePrefs(stored) {
-  const merged = { ...DEFAULT_PREFS, ...(stored || {}) };
-  if (stored && typeof stored.fontSize === 'number' && stored.primarySize === undefined) {
-    merged.primarySize = stored.fontSize;
-    merged.secondarySize = stored.fontSize;
+  const s = stored && typeof stored === 'object' ? stored : {};
+  const merged = { ...DEFAULT_PREFS, ...s };
+  if (typeof s.fontSize === 'number' && s.primarySize === undefined) {
+    merged.primarySize = s.fontSize;
+    merged.secondarySize = s.fontSize;
   }
+  merged.primarySize = clamp(merged.primarySize, 12, 60, DEFAULT_PREFS.primarySize);
+  merged.secondarySize = clamp(merged.secondarySize, 12, 60, DEFAULT_PREFS.secondarySize);
+  merged.bgOpacity = clamp(merged.bgOpacity, 0, 95, DEFAULT_PREFS.bgOpacity);
+  merged.lineGap = clamp(merged.lineGap, 0, 16, DEFAULT_PREFS.lineGap);
+  merged.bottomOffset = clamp(merged.bottomOffset, 20, 260, DEFAULT_PREFS.bottomOffset);
+  merged.primaryColor = HEX_COLOR_RE.test(merged.primaryColor) ? merged.primaryColor : DEFAULT_PREFS.primaryColor;
+  merged.secondaryColor = HEX_COLOR_RE.test(merged.secondaryColor) ? merged.secondaryColor : DEFAULT_PREFS.secondaryColor;
+  merged.fontWeight = ALLOWED_WEIGHTS.has(String(merged.fontWeight)) ? String(merged.fontWeight) : DEFAULT_PREFS.fontWeight;
+  merged.enabled = Boolean(merged.enabled);
+  merged.textOutline = Boolean(merged.textOutline);
+  merged.allowExternalFallback = s.allowExternalFallback !== false;
   return merged;
+}
+
+function applyLocale() {
+  document.documentElement.lang = t('extName') && (navigator.language || 'en');
+  enableSwitchLabel.title = t('enableTitle', 'Toggle on or off (Alt+D)');
+  enabledToggle.setAttribute('aria-label', t('enableLabel', 'Enable dual subtitles'));
+  document.getElementById('howto-section').setAttribute('aria-label', t('popupHowToLabel', 'How to use'));
+  document.getElementById('quick-section').setAttribute('aria-label', t('popupQuickLabel', 'Quick adjustments'));
+  document.getElementById('size1-label').textContent = t('popupFont1', 'Font 1');
+  document.getElementById('size2-label').textContent = t('popupFont2', 'Font 2');
+  document.getElementById('bottom-label').textContent = t('heightLabel', 'Height');
+  resetBtn.textContent = undoPrefs ? t('undoBtn', 'Undo') : t('resetBtn', 'Reset style');
+  statusMsg.textContent = t('popupSavedLocal', 'Prefs saved locally');
+
+  // Render localized hint safely without innerHTML using explicit elements
+  const hint = document.getElementById('popup-hint');
+  hint.replaceChildren();
+  const isPt = /^pt/i.test(chrome?.i18n?.getUILanguage?.() || navigator.language || 'en');
+  if (isPt) {
+    hint.append('Clique em ');
+    const st = document.createElement('strong'); st.textContent = 'CC²'; hint.append(st);
+    hint.append(' no player do YouTube para escolher idiomas e estilo. Pressione ');
+    const k1 = document.createElement('kbd'); k1.textContent = 'Alt'; hint.append(k1);
+    hint.append(' + ');
+    const k2 = document.createElement('kbd'); k2.textContent = 'D'; hint.append(k2);
+    hint.append(' para ligar ou desligar.');
+  } else {
+    hint.append('Click ');
+    const st = document.createElement('strong'); st.textContent = 'CC²'; hint.append(st);
+    hint.append(' in the YouTube player to pick languages and style. Press ');
+    const k1 = document.createElement('kbd'); k1.textContent = 'Alt'; hint.append(k1);
+    hint.append(' + ');
+    const k2 = document.createElement('kbd'); k2.textContent = 'D'; hint.append(k2);
+    hint.append(' to toggle fast.');
+  }
 }
 
 function shortChoice(choice) {
   if (!choice || choice === 'none') return '—';
-  const raw = choice.replace(/^(tlang:|lang:|vss:a\.|vss:\.|vss:)/, '');
+  const raw = String(choice).replace(/^(tlang:|lang:|vss:a\.|vss:\.|vss:)/, '');
   return raw.split('-')[0].toUpperCase();
 }
 
 function render() {
   enabledToggle.checked = Boolean(prefs.enabled);
   controlsWrap.classList.toggle('is-disabled', !prefs.enabled);
-  pairSummary.textContent = `${shortChoice(prefs.primaryChoice)} + ${shortChoice(prefs.secondaryChoice)} • v1.4.2`;
+  pairSummary.textContent = `${shortChoice(prefs.primaryChoice)} + ${shortChoice(prefs.secondaryChoice)} • v${manifestVersion}`;
   size1.value = String(prefs.primarySize);
   size1Val.textContent = `${prefs.primarySize}px`;
   size2.value = String(prefs.secondarySize);
@@ -62,21 +140,49 @@ function render() {
 }
 
 function save() {
-  chrome.storage.local.set({ [STORAGE_KEY]: prefs });
+  try {
+    chrome.storage.local.set({ [STORAGE_KEY]: prefs }, () => {
+      void chrome.runtime.lastError;
+    });
+  } catch (_) {}
 }
 
+applyLocale();
+
 chrome.storage.local.get([STORAGE_KEY], (res) => {
+  if (chrome.runtime.lastError) {
+    render();
+    return;
+  }
   if (res && res[STORAGE_KEY]) {
     prefs = mergePrefs(res[STORAGE_KEY]);
   }
   render();
 });
 
+if (chrome?.storage?.onChanged) {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes[STORAGE_KEY]) return;
+    prefs = mergePrefs(changes[STORAGE_KEY].newValue);
+    render();
+  });
+}
+
+document.addEventListener('keydown', (e) => {
+  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (e.code !== 'KeyD') return;
+  e.preventDefault();
+  prefs.enabled = !prefs.enabled;
+  render();
+  save();
+  statusMsg.textContent = prefs.enabled ? t('popupOn', 'On') : t('popupOff', 'Paused');
+});
+
 enabledToggle.addEventListener('change', () => {
   prefs.enabled = enabledToggle.checked;
   render();
   save();
-  statusMsg.textContent = prefs.enabled ? 'Ativado' : 'Pausado';
+  statusMsg.textContent = prefs.enabled ? t('popupOn', 'On') : t('popupOff', 'Paused');
 });
 
 size1.addEventListener('input', () => {
@@ -102,8 +208,8 @@ resetBtn.addEventListener('click', () => {
     prefs = { ...undoPrefs };
     undoPrefs = null;
     clearTimeout(undoTimer);
-    resetBtn.textContent = 'Restaurar estilo';
-    statusMsg.textContent = 'Estilo restaurado';
+    resetBtn.textContent = t('resetBtn', 'Reset style');
+    statusMsg.textContent = t('statusUndoDone', 'Previous style restored.');
     render();
     save();
     return;
@@ -114,16 +220,17 @@ resetBtn.addEventListener('click', () => {
     ...DEFAULT_PREFS,
     enabled: prefs.enabled,
     primaryChoice: prefs.primaryChoice,
-    secondaryChoice: prefs.secondaryChoice
+    secondaryChoice: prefs.secondaryChoice,
+    allowExternalFallback: prefs.allowExternalFallback
   };
   render();
   save();
-  statusMsg.textContent = 'Padrão aplicado';
-  resetBtn.textContent = 'Desfazer';
+  statusMsg.textContent = t('statusResetDone', 'Default style applied.');
+  resetBtn.textContent = t('undoBtn', 'Undo');
   clearTimeout(undoTimer);
   undoTimer = setTimeout(() => {
     undoPrefs = null;
-    resetBtn.textContent = 'Restaurar estilo';
-    statusMsg.textContent = 'Salvo localmente';
+    resetBtn.textContent = t('resetBtn', 'Reset style');
+    statusMsg.textContent = t('popupSavedLocal', 'Prefs saved locally');
   }, 6000);
 });

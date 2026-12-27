@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -10,46 +10,45 @@
   <main class="card">
     <header class="header">
       <div class="brand">
-        <img src="icons/icon48.png" alt="Ícone Dual Subs" class="logo" />
+        <img src="icons/icon48.png" alt="Dual Subs" class="logo" />
         <div>
           <h1 class="title">Dual Subs</h1>
-          <p class="subtitle" id="pair-summary">YouTube • v1.4.2</p>
+          <p class="subtitle" id="pair-summary">EN + ES • v1.5.0</p>
         </div>
       </div>
-      <label class="switch" title="Ativar ou desativar legendas duplas">
-        <input type="checkbox" id="enabled-toggle" aria-label="Ativar legendas duplas" />
+      <label class="switch" id="enable-switch-label" title="Toggle on or off">
+        <input type="checkbox" id="enabled-toggle" aria-label="Enable dual subtitles" />
         <span class="track"></span>
       </label>
     </header>
 
-    <section class="section" aria-label="Como usar">
-      <p class="hint">
-        Clique em <strong>CC²</strong> no player do YouTube para escolher idiomas e estilo.
-        Pressione <kbd>Alt</kbd> + <kbd>D</kbd> para ligar ou desligar rápido.
+    <section class="section" id="howto-section" aria-label="How to use">
+      <p class="hint" id="popup-hint">
+        Click <strong>CC²</strong> in the YouTube player to pick languages and style. Press <kbd>Alt</kbd> + <kbd>D</kbd> to toggle fast.
       </p>
     </section>
 
-    <section class="controls" aria-label="Ajustes rápidos">
+    <section class="controls" id="quick-section" aria-label="Quick adjustments">
       <div class="row">
         <div class="field">
-          <label for="size1">Fonte 1 <span id="size1-val">30px</span></label>
+          <label for="size1"><span id="size1-label">Font 1</span> <span id="size1-val">30px</span></label>
           <input type="range" id="size1" min="12" max="60" step="1" />
         </div>
         <div class="field">
-          <label for="size2">Fonte 2 <span id="size2-val">30px</span></label>
+          <label for="size2"><span id="size2-label">Font 2</span> <span id="size2-val">30px</span></label>
           <input type="range" id="size2" min="12" max="60" step="1" />
         </div>
       </div>
 
       <div class="field">
-        <label for="bottom">Altura <span id="bottom-val">100px</span></label>
+        <label for="bottom"><span id="bottom-label">Height</span> <span id="bottom-val">100px</span></label>
         <input type="range" id="bottom" min="20" max="260" step="2" />
       </div>
     </section>
 
     <footer class="footer">
-      <span id="status-msg" role="status" aria-live="polite">Salvo localmente</span>
-      <button type="button" id="reset-btn">Restaurar estilo</button>
+      <span id="status-msg" role="status" aria-live="polite">Prefs saved locally</span>
+      <button type="button" id="reset-btn">Reset style</button>
     </footer>
   </main>
   <script src="popup.js"></script>

@@ -26,7 +26,8 @@ Extensão leve e open-source (Manifest V3, zero dependências) para exibir **dua
   - Opacidade do fundo (**0% – 95%**), contorno preto no texto, altura (**20px – 260px**, padrão **100px**) e espaço entre linhas (**0px – 16px**).
   - Avisos suaves para evitar escolhas duplicadas ou texto ilegível, além de **Desfazer** ao restaurar estilo.
 - **Acessibilidade e teclado:** rótulos `label`/`aria` em todos os controles, navegação por foco visível (`:focus-visible`), `ArrowLeft`/`ArrowRight` nas abas, **`Esc`** para fechar o painel e **`Alt + D`** para ligar ou desligar as legendas duplas.
-- **Suporte amplo:** `/watch?v=...`, `/shorts/...` e `/embed/...`.
+- **Suporte e limitações:** funciona nas páginas desktop de `https://www.youtube.com/` (e abas diretas `/embed/...`). Iframes em sites de terceiros, Shorts, mobile web (`m.youtube.com`), lives e vídeos sem legenda no YouTube não são suportados atualmente.
+- **Interface bilíngue:** inglês (`en`) por padrão e português do Brasil (`pt_BR`) automático conforme o idioma do navegador.
 - **Popup na barra do navegador:** mostra o par de idiomas salvo, liga/desliga rapidamente e ajusta tamanho e altura ao vivo.
 
 ## Como instalar (Modo desenvolvedor)
@@ -70,4 +71,4 @@ Extensão leve e open-source (Manifest V3, zero dependências) para exibir **dua
 
 ## Licença
 
-[MIT](LICENSE)
+[MIT](LICENSE) — Extensão independente e open-source; não afiliada, endossada ou patrocinada pelo YouTube ou Google LLC.

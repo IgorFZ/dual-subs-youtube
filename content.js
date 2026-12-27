@@ -9,18 +9,38 @@
   const TRIGGER_REQ_TYPE = 'YT_DUAL_SUBS_TRIGGER_NATIVE';
   const STORAGE_KEY = 'yt_dual_subs_prefs_v2';
 
+  const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
+  const ALLOWED_WEIGHTS = new Set(['400', '500', '700']);
+  const FALLBACK_COOLDOWN_MS = 60 * 1000;
+
+  function t(key, fallback) {
+    try {
+      const val = chrome?.i18n?.getMessage?.(key);
+      return val || fallback;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function defaultSecondaryChoice() {
+    const lang = (navigator.language || 'en').split('-')[0].toLowerCase();
+    if (lang === 'en') return 'tlang:es';
+    return `tlang:${lang}`;
+  }
+
   const DEFAULT_PREFS = {
     enabled: true,
     primaryChoice: 'lang:en',
-    secondaryChoice: 'tlang:pt',
+    secondaryChoice: defaultSecondaryChoice(),
     fontFamily: 'roboto',
     fontWeight: '500',
     primarySize: 30,
     secondarySize: 30,
     primaryColor: '#ffffff',
     secondaryColor: '#ffe69a',
-    bgOpacity: 74,
+    bgOpacity: 75,
     textOutline: false,
+    allowExternalFallback: true,
     lineGap: 6,
     bottomOffset: 100
   };
@@ -35,17 +55,17 @@
   };
 
   const PRIMARY_SWATCHES = [
-    { color: '#ffffff', name: 'Branco' },
-    { color: '#ffe69a', name: 'Amarelo suave' },
-    { color: '#80e5ff', name: 'Ciano claro' },
-    { color: '#a7f3d0', name: 'Verde menta' }
+    { color: '#ffffff', nameKey: 'swatchWhite', fallback: 'White' },
+    { color: '#ffe69a', nameKey: 'swatchAmber', fallback: 'Soft amber' },
+    { color: '#80e5ff', nameKey: 'swatchCyan', fallback: 'Light cyan' },
+    { color: '#a7f3d0', nameKey: 'swatchMint', fallback: 'Mint green' }
   ];
 
   const SECONDARY_SWATCHES = [
-    { color: '#ffe69a', name: 'Amarelo suave' },
-    { color: '#ffffff', name: 'Branco' },
-    { color: '#80e5ff', name: 'Ciano claro' },
-    { color: '#fbcfe8', name: 'Rosa claro' }
+    { color: '#ffe69a', nameKey: 'swatchAmber', fallback: 'Soft amber' },
+    { color: '#ffffff', nameKey: 'swatchWhite', fallback: 'White' },
+    { color: '#80e5ff', nameKey: 'swatchCyan', fallback: 'Light cyan' },
+    { color: '#fbcfe8', nameKey: 'swatchPink', fallback: 'Soft pink' }
   ];
 
   const FALLBACK_TRANSLATION_LANGS = [
@@ -62,7 +82,6 @@
     { languageCode: 'ru', name: 'Русский' }
   ];
 
-  // Consistent stroke inline SVG icons (zero Unicode glyph fallbacks)
   const ICON_CC2_SVG = `
     <svg viewBox="0 0 34 24" width="34" height="24" fill="none" aria-hidden="true">
       <rect x="1" y="3.5" width="24" height="17" rx="3" stroke="currentColor" stroke-width="2"/>
@@ -83,6 +102,76 @@
       <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>
     </svg>
   `;
+
+  const HTML_ENTITIES = {
+    amp: '&',
+    lt: '<',
+    gt: '>',
+    quot: '"',
+    apos: "'",
+    nbsp: ' '
+  };
+
+  function isValidTimedtextUrl(rawUrl) {
+    try {
+      const u = new URL(rawUrl, window.location.origin);
+      return (
+        u.protocol === 'https:' &&
+        u.origin === window.location.origin &&
+        u.hostname === 'www.youtube.com' &&
+        u.pathname === '/api/timedtext'
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function decodeHtmlEntities(str) {
+    return String(str || '').replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);/g, (match, entity) => {
+      if (entity[0] === '#') {
+        const isHex = entity[1] === 'x' || entity[1] === 'X';
+        const code = parseInt(entity.slice(isHex ? 2 : 1), isHex ? 16 : 10);
+        return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+      }
+      const lower = entity.toLowerCase();
+      return Object.prototype.hasOwnProperty.call(HTML_ENTITIES, lower) ? HTML_ENTITIES[lower] : match;
+    });
+  }
+
+  function clamp(num, min, max, fallback) {
+    const n = Number(num);
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+  }
+
+  function mergePrefs(stored) {
+    const s = stored && typeof stored === 'object' ? stored : {};
+    const merged = { ...DEFAULT_PREFS, ...s };
+    if (typeof s.fontSize === 'number' && s.primarySize === undefined) {
+      merged.primarySize = s.fontSize;
+      merged.secondarySize = s.fontSize;
+    }
+    merged.primarySize = clamp(merged.primarySize, 12, 60, DEFAULT_PREFS.primarySize);
+    merged.secondarySize = clamp(merged.secondarySize, 12, 60, DEFAULT_PREFS.secondarySize);
+    merged.bgOpacity = clamp(merged.bgOpacity, 0, 95, DEFAULT_PREFS.bgOpacity);
+    merged.lineGap = clamp(merged.lineGap, 0, 16, DEFAULT_PREFS.lineGap);
+    merged.bottomOffset = clamp(merged.bottomOffset, 20, 260, DEFAULT_PREFS.bottomOffset);
+    merged.primaryColor = HEX_COLOR_RE.test(merged.primaryColor) ? merged.primaryColor : DEFAULT_PREFS.primaryColor;
+    merged.secondaryColor = HEX_COLOR_RE.test(merged.secondaryColor) ? merged.secondaryColor : DEFAULT_PREFS.secondaryColor;
+    merged.fontWeight = ALLOWED_WEIGHTS.has(String(merged.fontWeight)) ? String(merged.fontWeight) : DEFAULT_PREFS.fontWeight;
+    merged.fontFamily = FONT_FAMILIES[merged.fontFamily] ? merged.fontFamily : DEFAULT_PREFS.fontFamily;
+    merged.enabled = Boolean(merged.enabled);
+    merged.textOutline = Boolean(merged.textOutline);
+    merged.allowExternalFallback = s.allowExternalFallback !== false;
+    return merged;
+  }
+
+  function isRuntimeAlive() {
+    try {
+      return Boolean(chrome?.runtime?.id);
+    } catch (_) {
+      return false;
+    }
+  }
 
   let prefs = { ...DEFAULT_PREFS };
   let undoStyleSnapshot = null;
@@ -107,8 +196,10 @@
   let lastPrimaryText = '';
   let lastSecondaryText = '';
   let loadSeq = 0;
+  let navSeq = 0;
   let lastTokenRetryAt = 0;
   let tlangRateLimitedUntil = 0;
+  let fallbackRateLimitedUntil = 0;
   let activeTab = 'subs';
   let statusActionFn = null;
 
@@ -129,6 +220,7 @@
   let secondaryTagDotEl = null;
   let subsTipEl = null;
   let styleTipEl = null;
+  let extFallbackEl = null;
 
   let size1LabelNameEl = null;
   let size2LabelNameEl = null;
@@ -153,38 +245,41 @@
   let bottomEl = null;
   let bottomValEl = null;
 
-  function mergePrefs(stored) {
-    const merged = { ...DEFAULT_PREFS, ...(stored || {}) };
-    if (stored && typeof stored.fontSize === 'number' && stored.primarySize === undefined) {
-      merged.primarySize = stored.fontSize;
-      merged.secondarySize = stored.fontSize;
-    }
-    return merged;
-  }
-
   function loadPrefs() {
     return new Promise((resolve) => {
-      if (!chrome?.storage?.local) {
+      if (!isRuntimeAlive() || !chrome?.storage?.local) {
         resolve();
         return;
       }
-      chrome.storage.local.get([STORAGE_KEY], (res) => {
-        if (res && res[STORAGE_KEY]) {
-          prefs = mergePrefs(res[STORAGE_KEY]);
-        }
+      try {
+        chrome.storage.local.get([STORAGE_KEY], (res) => {
+          if (chrome.runtime?.lastError) {
+            resolve();
+            return;
+          }
+          if (res && res[STORAGE_KEY]) {
+            prefs = mergePrefs(res[STORAGE_KEY]);
+          }
+          resolve();
+        });
+      } catch (_) {
         resolve();
-      });
+      }
     });
   }
 
   function savePrefs() {
-    if (!chrome?.storage?.local) return;
-    chrome.storage.local.set({ [STORAGE_KEY]: prefs });
+    if (!isRuntimeAlive() || !chrome?.storage?.local) return;
+    try {
+      chrome.storage.local.set({ [STORAGE_KEY]: prefs }, () => {
+        void chrome.runtime?.lastError;
+      });
+    } catch (_) {}
   }
 
   function shortChoiceCode(choice) {
     if (!choice || choice === 'none') return '—';
-    const raw = choice.replace(/^(tlang:|lang:|vss:a\.|vss:\.|vss:)/, '');
+    const raw = String(choice).replace(/^(tlang:|lang:|vss:a\.|vss:\.|vss:)/, '');
     return raw.split('-')[0].toUpperCase();
   }
 
@@ -192,8 +287,12 @@
     const params = new URLSearchParams(window.location.search);
     const v = params.get('v');
     if (v) return v;
-    const match = window.location.pathname.match(/\/(?:shorts|embed)\/([^/?]+)/);
+    const match = window.location.pathname.match(/\/embed\/([^/?]+)/);
     return match ? match[1] : null;
+  }
+
+  function postSameOrigin(msg) {
+    window.postMessage(msg, window.location.origin);
   }
 
   function requestTracksFromPage() {
@@ -211,6 +310,7 @@
       function onMessage(event) {
         if (
           event.source !== window ||
+          event.origin !== window.location.origin ||
           !event.data ||
           event.data.type !== RES_TYPE ||
           event.data.requestId !== requestId
@@ -221,11 +321,17 @@
         settled = true;
         clearTimeout(timer);
         window.removeEventListener('message', onMessage);
-        resolve(event.data.payload || null);
+        const payload = event.data.payload;
+        if (payload && Array.isArray(payload.tracks)) {
+          payload.tracks = payload.tracks.filter(
+            (tr) => tr && typeof tr.baseUrl === 'string' && isValidTimedtextUrl(tr.baseUrl)
+          );
+        }
+        resolve(payload || null);
       }
 
       window.addEventListener('message', onMessage);
-      window.postMessage({ type: REQ_TYPE, requestId }, '*');
+      postSameOrigin({ type: REQ_TYPE, requestId });
     });
   }
 
@@ -251,20 +357,20 @@
     const target = langCode.toLowerCase();
 
     const exactManual = tracks.find(
-      (t) => t.languageCode.toLowerCase() === target && t.kind !== 'asr'
+      (tr) => tr.languageCode.toLowerCase() === target && tr.kind !== 'asr'
     );
     if (exactManual) return exactManual;
 
-    const exactAny = tracks.find((t) => t.languageCode.toLowerCase() === target);
+    const exactAny = tracks.find((tr) => tr.languageCode.toLowerCase() === target);
     if (exactAny) return exactAny;
 
     const base = target.split('-')[0];
     const prefixManual = tracks.find(
-      (t) => t.languageCode.toLowerCase().startsWith(base) && t.kind !== 'asr'
+      (tr) => tr.languageCode.toLowerCase().startsWith(base) && tr.kind !== 'asr'
     );
     if (prefixManual) return prefixManual;
 
-    return tracks.find((t) => t.languageCode.toLowerCase().startsWith(base)) || null;
+    return tracks.find((tr) => tr.languageCode.toLowerCase().startsWith(base)) || null;
   }
 
   function pickSourceTrackForTranslation(tracks, preferredTrack) {
@@ -272,9 +378,9 @@
       return preferredTrack;
     }
     return (
-      tracks.find((t) => t.isTranslatable && t.kind !== 'asr' && t.baseUrl) ||
-      tracks.find((t) => t.isTranslatable && t.baseUrl) ||
-      tracks.find((t) => t.kind !== 'asr' && t.baseUrl) ||
+      tracks.find((tr) => tr.isTranslatable && tr.kind !== 'asr' && tr.baseUrl) ||
+      tracks.find((tr) => tr.isTranslatable && tr.baseUrl) ||
+      tracks.find((tr) => tr.kind !== 'asr' && tr.baseUrl) ||
       tracks[0] ||
       null
     );
@@ -289,8 +395,8 @@
 
     if (choice.startsWith('vss:')) {
       const vssId = choice.slice(4);
-      const exactTrack = tracks.find((t) => t.vssId === vssId);
-      if (exactTrack && exactTrack.baseUrl) {
+      const exactTrack = tracks.find((tr) => tr.vssId === vssId);
+      if (exactTrack && isValidTimedtextUrl(exactTrack.baseUrl)) {
         return {
           url: exactTrack.baseUrl,
           track: exactTrack,
@@ -300,7 +406,7 @@
       }
       const langMatch = vssId.replace(/^a\./, '').replace(/^\./, '');
       const fallbackTrack = findBestTrackByLang(tracks, langMatch);
-      if (fallbackTrack && fallbackTrack.baseUrl) {
+      if (fallbackTrack && isValidTimedtextUrl(fallbackTrack.baseUrl)) {
         return {
           url: fallbackTrack.baseUrl,
           track: fallbackTrack,
@@ -314,7 +420,7 @@
     if (choice.startsWith('lang:')) {
       const langCode = choice.slice(5);
       const track = findBestTrackByLang(tracks, langCode);
-      if (track && track.baseUrl) {
+      if (track && isValidTimedtextUrl(track.baseUrl)) {
         return {
           url: track.baseUrl,
           track,
@@ -330,8 +436,8 @@
       const lower = langCode.toLowerCase();
 
       const nativeExact =
-        tracks.find((t) => t.languageCode.toLowerCase() === lower && t.kind !== 'asr' && t.baseUrl) ||
-        tracks.find((t) => t.languageCode.toLowerCase() === lower && t.baseUrl);
+        tracks.find((tr) => tr.languageCode.toLowerCase() === lower && tr.kind !== 'asr' && isValidTimedtextUrl(tr.baseUrl)) ||
+        tracks.find((tr) => tr.languageCode.toLowerCase() === lower && isValidTimedtextUrl(tr.baseUrl));
       if (nativeExact) {
         return {
           url: nativeExact.baseUrl,
@@ -342,7 +448,7 @@
       }
 
       const source = pickSourceTrackForTranslation(tracks, sourceHintTrack);
-      if (!source || !source.baseUrl) return null;
+      if (!source || !isValidTimedtextUrl(source.baseUrl)) return null;
 
       if (source.languageCode.toLowerCase() === lower) {
         return {
@@ -367,12 +473,6 @@
     return null;
   }
 
-  function decodeHtmlEntities(str) {
-    const txt = document.createElement('textarea');
-    txt.innerHTML = str;
-    return txt.value;
-  }
-
   function normalizeCueOverlaps(cues) {
     cues.sort((a, b) => a.start - b.start);
     for (let i = 0; i < cues.length - 1; i++) {
@@ -389,14 +489,17 @@
     for (const ev of data.events) {
       if (!Array.isArray(ev.segs)) continue;
       const text = ev.segs
-        .map((s) => s.utf8 || '')
+        .map((s) => (typeof s?.utf8 === 'string' ? s.utf8 : ''))
         .join('')
         .replace(/\u200b/g, '')
         .replace(/\s*\n\s*/g, '\n')
         .trim();
       if (!text) continue;
-      const start = (ev.tStartMs || 0) / 1000;
-      const dur = (ev.dDurationMs || 2500) / 1000;
+      const startMs = Number(ev.tStartMs);
+      const durMs = Number(ev.dDurationMs);
+      if (!Number.isFinite(startMs)) continue;
+      const start = Math.max(0, startMs / 1000);
+      const dur = Number.isFinite(durMs) && durMs > 0 ? durMs / 1000 : 2.5;
       cues.push({ start, end: start + Math.max(dur, 0.25), text });
     }
     return normalizeCueOverlaps(cues);
@@ -405,6 +508,7 @@
   function parseXmlCues(xmlText) {
     const parser = new DOMParser();
     const doc = parser.parseFromString(xmlText, 'text/xml');
+    if (doc.querySelector('parsererror')) return [];
     const cues = [];
 
     const pNodes = doc.querySelectorAll('p[t]');
@@ -414,8 +518,11 @@
           .replace(/\u200b/g, '')
           .trim();
         if (!text) return;
-        const start = Number(node.getAttribute('t') || 0) / 1000;
-        const dur = Number(node.getAttribute('d') || 2500) / 1000;
+        const tVal = Number(node.getAttribute('t'));
+        const dVal = Number(node.getAttribute('d'));
+        if (!Number.isFinite(tVal)) return;
+        const start = Math.max(0, tVal / 1000);
+        const dur = Number.isFinite(dVal) && dVal > 0 ? dVal / 1000 : 2.5;
         cues.push({ start, end: start + Math.max(dur, 0.25), text });
       });
       return normalizeCueOverlaps(cues);
@@ -427,8 +534,11 @@
         .replace(/\u200b/g, '')
         .trim();
       if (!text) return;
-      const start = Number(node.getAttribute('start') || 0);
-      const dur = Number(node.getAttribute('dur') || 2.5);
+      const sVal = Number(node.getAttribute('start'));
+      const dVal = Number(node.getAttribute('dur'));
+      if (!Number.isFinite(sVal)) return;
+      const start = Math.max(0, sVal);
+      const dur = Number.isFinite(dVal) && dVal > 0 ? dVal : 2.5;
       cues.push({ start, end: start + Math.max(dur, 0.25), text });
     });
 
@@ -450,6 +560,7 @@
       function onMessage(event) {
         if (
           event.source !== window ||
+          event.origin !== window.location.origin ||
           !event.data ||
           event.data.type !== TRIGGER_REQ_TYPE + '_RESULT' ||
           event.data.requestId !== requestId
@@ -464,11 +575,14 @@
       }
 
       window.addEventListener('message', onMessage);
-      window.postMessage({ type: TRIGGER_REQ_TYPE, requestId, videoId, track }, '*');
+      postSameOrigin({ type: TRIGGER_REQ_TYPE, requestId, videoId, track });
     });
   }
 
   function fetchTextFromPage(url, fmt = 'json3') {
+    if (!isValidTimedtextUrl(url)) {
+      return Promise.resolve({ ok: false, status: 400, text: '', error: 'invalid url' });
+    }
     return new Promise((resolve) => {
       const requestId = `fetch_${Date.now()}_${Math.random().toString(36).slice(2)}`;
       let settled = false;
@@ -477,12 +591,13 @@
         if (settled) return;
         settled = true;
         window.removeEventListener('message', onMessage);
-        resolve({ ok: false, status: 0, text: '', error: 'tempo esgotado' });
+        resolve({ ok: false, status: 0, text: '', error: 'timeout' });
       }, 6000);
 
       function onMessage(event) {
         if (
           event.source !== window ||
+          event.origin !== window.location.origin ||
           !event.data ||
           event.data.type !== FETCH_RES_TYPE ||
           event.data.requestId !== requestId
@@ -497,19 +612,18 @@
       }
 
       window.addEventListener('message', onMessage);
-      window.postMessage({ type: FETCH_REQ_TYPE, requestId, url, fmt }, '*');
+      postSameOrigin({ type: FETCH_REQ_TYPE, requestId, url, fmt });
     });
   }
 
   async function fetchCues(resolved) {
-    if (!resolved) return { cues: [], error: '' };
+    if (!resolved || !isValidTimedtextUrl(resolved.url)) return { cues: [], error: '' };
     if (cueCache.has(resolved.cacheKey)) {
       return { cues: cueCache.get(resolved.cacheKey), error: '' };
     }
 
     try {
-      const targetUrl = new URL(resolved.url, window.location.origin).toString();
-      const res = await fetchTextFromPage(targetUrl, 'json3');
+      const res = await fetchTextFromPage(resolved.url, 'json3');
 
       if (res.ok && res.text && res.text.trim()) {
         const raw = res.text.trim();
@@ -523,15 +637,10 @@
       }
 
       if (res.status === 429) {
-        return {
-          cues: [],
-          error: 'limite temporário do YouTube',
-          status: 429,
-          hasPot: Boolean(res.hasPot)
-        };
+        return { cues: [], error: 'rate_limit', status: 429, hasPot: Boolean(res.hasPot) };
       }
 
-      const resXml = await fetchTextFromPage(targetUrl, '');
+      const resXml = await fetchTextFromPage(resolved.url, '');
       if (resXml.ok && resXml.text && resXml.text.trim()) {
         const rawXml = resXml.text.trim();
         const cues = rawXml.startsWith('{')
@@ -545,13 +654,12 @@
 
       return {
         cues: [],
-        error: resXml.error || res.error || 'legenda indisponível',
+        error: resXml.error || res.error || 'empty',
         status: resXml.status || res.status || 0,
         hasPot: Boolean(resXml.hasPot || res.hasPot)
       };
-    } catch (err) {
-      console.debug('[YT Dual Subs] erro ao carregar legenda:', err);
-      return { cues: [], error: 'falha ao ler a legenda' };
+    } catch (_) {
+      return { cues: [], error: 'parse_error' };
     }
   }
 
@@ -585,24 +693,31 @@
 
   function requestFallbackTranslateBatch(texts, sourceLang, targetLang) {
     return new Promise((resolve) => {
-      if (!chrome?.runtime?.sendMessage) {
-        resolve({ ok: false, error: 'extensão indisponível' });
+      if (!isRuntimeAlive() || !chrome?.runtime?.sendMessage) {
+        resolve({ ok: false, error: 'runtime_unavailable' });
         return;
       }
-      chrome.runtime.sendMessage(
-        { type: 'TRANSLATE_BATCH', texts, sourceLang, targetLang },
-        (res) => {
-          if (chrome.runtime.lastError) {
-            resolve({ ok: false, error: 'recarregue a página' });
-            return;
+      try {
+        chrome.runtime.sendMessage(
+          { type: 'TRANSLATE_BATCH', texts, sourceLang, targetLang },
+          (res) => {
+            if (chrome.runtime?.lastError) {
+              resolve({ ok: false, error: 'reload_required' });
+              return;
+            }
+            resolve(res || { ok: false, error: 'empty_response' });
           }
-          resolve(res || { ok: false, error: 'sem resposta' });
-        }
-      );
+        );
+      } catch (_) {
+        resolve({ ok: false, error: 'reload_required' });
+      }
     });
   }
 
   function ensureSlotWindowTranslated(slotName, centerIdx) {
+    if (!prefs.allowExternalFallback) return;
+    if (Date.now() < fallbackRateLimitedUntil) return;
+
     const slot = slots[slotName];
     const fb = slot?.fallback;
     if (!fb || !fb.sourceCues.length) return;
@@ -629,19 +744,23 @@
       if (res && res.ok && Array.isArray(res.translations)) {
         for (let k = 0; k < indices.length; k++) {
           const val = res.translations[k];
-          if (typeof val === 'string') {
+          // Only cache valid non-empty strings so transient failures can be retried later
+          if (typeof val === 'string' && val.trim().length > 0) {
             fb.cache.set(indices[k], val);
           }
         }
         lastPrimaryText = '__force__';
         lastSecondaryText = '__force__';
       } else {
-        setStatus(
-          `Não foi possível traduzir (${res?.error || 'tente novamente'}).`,
-          'warn',
-          'Tentar',
-          () => reloadActiveCues(true)
-        );
+        // Back off for 60s on failure/429/CAPTCHA so rAF never triggers a retry storm
+        fallbackRateLimitedUntil = Date.now() + FALLBACK_COOLDOWN_MS;
+        const msg = res?.error === 'rate_limit'
+          ? t('statusRateLimited', 'Translation paused briefly (rate limit).')
+          : t('statusTranslateFailed', 'Translation unavailable right now.');
+        setStatus(msg, 'warn', t('retryBtn', 'Retry'), () => {
+          fallbackRateLimitedUntil = 0;
+          reloadActiveCues(true);
+        });
       }
     });
   }
@@ -672,18 +791,20 @@
   function updateContextualLabelsAndTips() {
     const code1 = shortChoiceCode(prefs.primaryChoice);
     const code2 = shortChoiceCode(prefs.secondaryChoice);
+    const sizeWord = t('sizePrefix', 'Size');
+    const colorWord = t('colorPrefix', 'Color');
 
-    if (size1LabelNameEl) size1LabelNameEl.textContent = `Tamanho (${code1})`;
-    if (size2LabelNameEl) size2LabelNameEl.textContent = `Tamanho (${code2})`;
-    if (color1LabelNameEl) color1LabelNameEl.textContent = `Cor (${code1})`;
-    if (color2LabelNameEl) color2LabelNameEl.textContent = `Cor (${code2})`;
+    if (size1LabelNameEl) size1LabelNameEl.textContent = `${sizeWord} (${code1})`;
+    if (size2LabelNameEl) size2LabelNameEl.textContent = `${sizeWord} (${code2})`;
+    if (color1LabelNameEl) color1LabelNameEl.textContent = `${colorWord} (${code1})`;
+    if (color2LabelNameEl) color2LabelNameEl.textContent = `${colorWord} (${code2})`;
 
     if (subsTipEl) {
       const sameChoice =
         prefs.primaryChoice !== 'none' &&
         prefs.primaryChoice === prefs.secondaryChoice;
       if (sameChoice) {
-        subsTipEl.textContent = 'As duas linhas estão com o mesmo idioma.';
+        subsTipEl.textContent = t('tipSameLang', 'Both lines are set to the same language.');
         subsTipEl.classList.add('is-visible');
       } else {
         subsTipEl.classList.remove('is-visible');
@@ -692,7 +813,7 @@
 
     if (styleTipEl) {
       if (Number(prefs.bgOpacity) === 0 && !prefs.textOutline) {
-        styleTipEl.textContent = 'Sem fundo e sem contorno, a leitura pode ficar difícil em cenas claras.';
+        styleTipEl.textContent = t('tipLowContrast', 'With no background or outline, bright scenes may be hard to read.');
         styleTipEl.classList.add('is-visible');
       } else {
         styleTipEl.classList.remove('is-visible');
@@ -733,7 +854,6 @@
     }
 
     if (panelEl) {
-      // Scale live preview proportionally so 12–60px fits comfortably in the compact card
       const pPrev = Math.round(11 + ((prefs.primarySize - 12) / 48) * 11);
       const sPrev = Math.round(11 + ((prefs.secondarySize - 12) / 48) * 11);
       panelEl.style.setProperty('--yt-ds-font', font);
@@ -788,15 +908,39 @@
     return '';
   }
 
+  function stopLoop() {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  }
+
+  function ensureLoop() {
+    if (rafId === null && currentVideoId && prefs.enabled) {
+      rafId = requestAnimationFrame(updateSubtitleFrame);
+    }
+  }
+
   function updateSubtitleFrame() {
+    rafId = null;
+    if (!currentVideoId || !prefs.enabled) {
+      if (lastPrimaryText || lastSecondaryText) {
+        lastPrimaryText = '';
+        lastSecondaryText = '';
+        if (primaryLineEl) primaryLineEl.textContent = '';
+        if (secondaryLineEl) secondaryLineEl.textContent = '';
+      }
+      return;
+    }
+
     if (!activeVideoEl || !activeVideoEl.isConnected) {
       activeVideoEl = document.querySelector('#movie_player video');
     }
 
-    if (activeVideoEl && overlayEl && prefs.enabled) {
-      const t = activeVideoEl.currentTime;
-      const pText = getSlotTextAtTime('primary', t);
-      const sText = getSlotTextAtTime('secondary', t);
+    if (activeVideoEl && overlayEl && primaryLineEl && secondaryLineEl) {
+      const time = activeVideoEl.currentTime;
+      const pText = getSlotTextAtTime('primary', time);
+      const sText = getSlotTextAtTime('secondary', time);
 
       if (pText !== lastPrimaryText) {
         lastPrimaryText = pText;
@@ -808,11 +952,6 @@
         secondaryLineEl.textContent = sText;
         if (prevLine2El && sText) prevLine2El.textContent = sText;
       }
-    } else if (lastPrimaryText || lastSecondaryText) {
-      lastPrimaryText = '';
-      lastSecondaryText = '';
-      if (primaryLineEl) primaryLineEl.textContent = '';
-      if (secondaryLineEl) secondaryLineEl.textContent = '';
     }
 
     rafId = requestAnimationFrame(updateSubtitleFrame);
@@ -822,21 +961,45 @@
     return Boolean(resolved && resolved.isAutoTranslate && Date.now() < tlangRateLimitedUntil);
   }
 
+  function updateActiveStatusLabel() {
+    const activeCount = (slotHasContent(slots.primary) ? 1 : 0) + (slotHasContent(slots.secondary) ? 1 : 0);
+    const usedFallback = Boolean(slots.primary.fallback || slots.secondary.fallback);
+    if (activeCount === 2) {
+      setStatus(
+        usedFallback
+          ? t('statusTwoFallback', '2 subtitles active (direct translation)')
+          : t('statusTwoActive', '2 subtitles active'),
+        'ok'
+      );
+    } else if (activeCount === 1) {
+      setStatus(
+        usedFallback
+          ? t('statusOneFallback', '1 subtitle active (direct translation)')
+          : t('statusOneActive', '1 subtitle active'),
+        'ok'
+      );
+    } else {
+      setStatus(t('ready', 'Ready'), 'idle');
+    }
+  }
+
   async function reloadActiveCues(allowTriggerNative = true) {
     const seq = ++loadSeq;
     slots.primary = makeEmptySlot();
     slots.secondary = makeEmptySlot();
 
     if (!prefs.enabled) {
+      stopLoop();
       applyVisualStyles();
-      setStatus('Desativado — ative no botão acima', 'idle');
+      setStatus(t('statusDisabled', 'Off — turn on above'), 'idle');
       return;
     }
 
     const tracks = currentData.tracks || [];
     if (!tracks.length) {
+      stopLoop();
       applyVisualStyles();
-      setStatus('Este vídeo não tem legendas disponíveis.', 'warn');
+      setStatus(t('statusNoTracks', 'No subtitles available on this video.'), 'warn');
       return;
     }
 
@@ -848,12 +1011,13 @@
     );
 
     if (!resolvedPrimary && !resolvedSecondary) {
+      stopLoop();
       applyVisualStyles();
-      setStatus('Escolha ao menos uma legenda.', 'idle');
+      setStatus(t('statusPickOne', 'Select at least one subtitle.'), 'idle');
       return;
     }
 
-    setStatus('Carregando legendas...', 'loading');
+    setStatus(t('statusLoading', 'Loading subtitles...'), 'loading');
 
     if (allowTriggerNative && !currentData.hasPot) {
       const hintTrack = resolvedPrimary?.track || resolvedSecondary?.track || tracks[0];
@@ -864,10 +1028,10 @@
 
     let [pRes, sRes] = await Promise.all([
       shouldSkipTlang(resolvedPrimary)
-        ? Promise.resolve({ cues: [], error: 'limite do YouTube', status: 429, hasPot: currentData.hasPot })
+        ? Promise.resolve({ cues: [], error: 'rate_limit', status: 429, hasPot: currentData.hasPot })
         : fetchCues(resolvedPrimary),
       shouldSkipTlang(resolvedSecondary)
-        ? Promise.resolve({ cues: [], error: 'limite do YouTube', status: 429, hasPot: currentData.hasPot })
+        ? Promise.resolve({ cues: [], error: 'rate_limit', status: 429, hasPot: currentData.hasPot })
         : fetchCues(resolvedSecondary)
     ]);
 
@@ -886,7 +1050,7 @@
       pRes.status !== 429 &&
       sRes.status !== 429
     ) {
-      setStatus('Sincronizando com o player...', 'loading');
+      setStatus(t('statusSyncing', 'Syncing with the player...'), 'loading');
       const trig = await triggerNativeCaptionsFromPage(
         currentVideoId,
         resolvedPrimary?.track || resolvedSecondary?.track || tracks[0]
@@ -905,9 +1069,8 @@
     slots.primary.cues = pRes.cues;
     slots.secondary.cues = sRes.cues;
 
-    // Independent per-slot fallback: supports 1 or both lines as auto-translated
-    const needPrimaryFb = Boolean(isTlangChoice(prefs.primaryChoice) && !slots.primary.cues.length);
-    const needSecondaryFb = Boolean(isTlangChoice(prefs.secondaryChoice) && !slots.secondary.cues.length);
+    const needPrimaryFb = Boolean(prefs.allowExternalFallback && isTlangChoice(prefs.primaryChoice) && !slots.primary.cues.length);
+    const needSecondaryFb = Boolean(prefs.allowExternalFallback && isTlangChoice(prefs.secondaryChoice) && !slots.secondary.cues.length);
 
     if (needPrimaryFb || needSecondaryFb) {
       let baseCues = null;
@@ -924,7 +1087,7 @@
           tracks,
           resolvedPrimary?.track || resolvedSecondary?.track || null
         );
-        if (baseCandidate && baseCandidate.baseUrl) {
+        if (baseCandidate && isValidTimedtextUrl(baseCandidate.baseUrl)) {
           const baseResolved = {
             url: baseCandidate.baseUrl,
             track: baseCandidate,
@@ -973,6 +1136,7 @@
     lastPrimaryText = '__force__';
     lastSecondaryText = '__force__';
     applyVisualStyles();
+    ensureLoop();
 
     const startTime = activeVideoEl ? activeVideoEl.currentTime : 0;
     if (slots.primary.fallback) {
@@ -985,87 +1149,78 @@
     }
 
     const activeCount = (slotHasContent(slots.primary) ? 1 : 0) + (slotHasContent(slots.secondary) ? 1 : 0);
-    const usedFallback = Boolean(slots.primary.fallback || slots.secondary.fallback);
+    const otherFailed =
+      (prefs.primaryChoice !== 'none' && !slotHasContent(slots.primary)) ||
+      (prefs.secondaryChoice !== 'none' && !slotHasContent(slots.secondary));
 
-    if (activeCount === 2) {
+    if (activeCount === 2 || (activeCount === 1 && !otherFailed)) {
+      updateActiveStatusLabel();
+    } else if (activeCount === 1 && otherFailed) {
       setStatus(
-        usedFallback ? '2 legendas ativas (tradução direta)' : '2 legendas ativas',
-        'ok'
+        t('statusOneFailed', '1 active — second track failed'),
+        'warn',
+        t('retryBtn', 'Retry'),
+        () => reloadActiveCues(true)
       );
-    } else if (activeCount === 1) {
-      const otherFailed =
-        (prefs.primaryChoice !== 'none' && !slotHasContent(slots.primary)) ||
-        (prefs.secondaryChoice !== 'none' && !slotHasContent(slots.secondary));
-      if (otherFailed) {
-        const failErr = !slotHasContent(slots.primary) ? pRes.error : sRes.error;
-        setStatus(
-          failErr ? `1 ativa — a outra falhou (${failErr})` : '1 legenda ativa',
-          'warn',
-          'Tentar',
-          () => reloadActiveCues(true)
-        );
-      } else {
-        setStatus(usedFallback ? '1 legenda ativa (tradução direta)' : '1 legenda ativa', 'ok');
-      }
     } else {
       const rawErr = pRes.error || sRes.error || '';
-      const friendly = rawErr.toLowerCase().includes('token') || rawErr.toLowerCase().includes('vazia')
-        ? 'Ative o botão CC do YouTube uma vez e tente novamente.'
-        : 'Não foi possível carregar as legendas agora.';
-      setStatus(friendly, 'warn', 'Tentar', () => reloadActiveCues(true));
-      console.warn('[YT Dual Subs] falha ao carregar:', { pRes, sRes });
+      const msg = rawErr === 'rate_limit'
+        ? t('statusRateLimited', 'Translation paused briefly (rate limit).')
+        : rawErr.includes('token') || rawErr === 'empty'
+          ? t('statusNeedCC', 'Turn YouTube CC on once and click Retry.')
+          : t('statusLoadFailed', 'Could not load subtitles right now.');
+      setStatus(msg, 'warn', t('retryBtn', 'Retry'), () => reloadActiveCues(true));
     }
   }
 
   function populateSelectOptions(selectEl, selectedValue) {
     if (!selectEl) return;
-    selectEl.innerHTML = '';
+    selectEl.replaceChildren();
 
     const noneOpt = document.createElement('option');
     noneOpt.value = 'none';
-    noneOpt.textContent = 'Desativada';
+    noneOpt.textContent = t('optDisabled', 'Off');
     selectEl.appendChild(noneOpt);
 
     const tracks = currentData.tracks || [];
     if (tracks.length) {
       const tracksGroup = document.createElement('optgroup');
-      tracksGroup.label = 'Legendas deste vídeo';
-      tracks.forEach((t) => {
+      tracksGroup.label = t('groupVideoTracks', "This video's subtitles");
+      tracks.forEach((tr) => {
         const opt = document.createElement('option');
-        opt.value = t.vssId ? `vss:${t.vssId}` : `lang:${t.languageCode}`;
-        const alreadyLabeledAuto = /autom|gerada|\(auto\)/i.test(t.name);
-        const autoSuffix = t.kind === 'asr' && !alreadyLabeledAuto ? ' (gerada pelo YouTube)' : '';
-        opt.textContent = `${t.name}${autoSuffix}`;
+        opt.value = tr.vssId ? `vss:${tr.vssId}` : `lang:${tr.languageCode}`;
+        const alreadyLabeledAuto = /autom|gerada|\(auto\)/i.test(tr.name);
+        const autoSuffix = tr.kind === 'asr' && !alreadyLabeledAuto ? t('autoSuffix', ' (auto-generated)') : '';
+        opt.textContent = `${tr.name}${autoSuffix}`;
         tracksGroup.appendChild(opt);
       });
       selectEl.appendChild(tracksGroup);
+
+      const langs = currentData.translationLanguages?.length
+        ? [...currentData.translationLanguages]
+        : [...FALLBACK_TRANSLATION_LANGS];
+
+      const browserBase = (navigator.language || 'en').split('-')[0].toLowerCase();
+      const pinnedCodes = [browserBase, 'en', 'pt', 'es'];
+      langs.sort((a, b) => {
+        const ai = pinnedCodes.indexOf(a.languageCode.split('-')[0].toLowerCase());
+        const bi = pinnedCodes.indexOf(b.languageCode.split('-')[0].toLowerCase());
+        const aRank = ai === -1 ? 99 : ai;
+        const bRank = bi === -1 ? 99 : bi;
+        if (aRank !== bRank) return aRank - bRank;
+        return a.name.localeCompare(b.name);
+      });
+
+      const tlangGroup = document.createElement('optgroup');
+      tlangGroup.label = t('groupAutoTranslate', 'Auto-translate');
+      langs.forEach((l) => {
+        const opt = document.createElement('option');
+        opt.value = `tlang:${l.languageCode}`;
+        opt.textContent = l.name;
+        tlangGroup.appendChild(opt);
+      });
+      selectEl.appendChild(tlangGroup);
     }
-
-    const langs = (currentData.translationLanguages?.length
-      ? [...currentData.translationLanguages]
-      : [...FALLBACK_TRANSLATION_LANGS]);
-
-    // Pin browser language & common learning pair (pt, en, es) at top of translation list
-    const browserBase = (navigator.language || 'pt').split('-')[0].toLowerCase();
-    const pinnedCodes = [browserBase, 'pt', 'en', 'es'];
-    langs.sort((a, b) => {
-      const ai = pinnedCodes.indexOf(a.languageCode.split('-')[0].toLowerCase());
-      const bi = pinnedCodes.indexOf(b.languageCode.split('-')[0].toLowerCase());
-      const aRank = ai === -1 ? 99 : ai;
-      const bRank = bi === -1 ? 99 : bi;
-      if (aRank !== bRank) return aRank - bRank;
-      return a.name.localeCompare(b.name);
-    });
-
-    const tlangGroup = document.createElement('optgroup');
-    tlangGroup.label = 'Traduzir automaticamente';
-    langs.forEach((l) => {
-      const opt = document.createElement('option');
-      opt.value = `tlang:${l.languageCode}`;
-      opt.textContent = l.name;
-      tlangGroup.appendChild(opt);
-    });
-    selectEl.appendChild(tlangGroup);
 
     const hasExact = Array.from(selectEl.options).some((o) => o.value === selectedValue);
     if (hasExact) {
@@ -1073,19 +1228,10 @@
       return;
     }
 
-    if (selectedValue && selectedValue.startsWith('lang:')) {
-      const matched = findBestTrackByLang(tracks, selectedValue.slice(5));
-      if (matched) {
-        const candidate = matched.vssId ? `vss:${matched.vssId}` : `lang:${matched.languageCode}`;
-        if (Array.from(selectEl.options).some((o) => o.value === candidate)) {
-          selectEl.value = candidate;
-          return;
-        }
-      }
-    }
-
-    if (selectedValue && selectedValue.startsWith('vss:')) {
-      const langMatch = selectedValue.slice(4).replace(/^a\./, '').replace(/^\./, '');
+    if (selectedValue && (selectedValue.startsWith('lang:') || selectedValue.startsWith('vss:'))) {
+      const langMatch = selectedValue.startsWith('lang:')
+        ? selectedValue.slice(5)
+        : selectedValue.slice(4).replace(/^a\./, '').replace(/^\./, '');
       const matched = findBestTrackByLang(tracks, langMatch);
       if (matched) {
         const candidate = matched.vssId ? `vss:${matched.vssId}` : `lang:${matched.languageCode}`;
@@ -1116,6 +1262,7 @@
     bgOpacityEl.value = String(prefs.bgOpacity);
     bgOpacityValEl.textContent = `${prefs.bgOpacity}%`;
     textOutlineEl.checked = Boolean(prefs.textOutline);
+    extFallbackEl.checked = Boolean(prefs.allowExternalFallback);
     lineGapEl.value = String(prefs.lineGap);
     lineGapValEl.textContent = `${prefs.lineGap}px`;
     bottomEl.value = String(prefs.bottomOffset);
@@ -1154,10 +1301,10 @@
 
   function buildSwatchesHtml(items, target) {
     return items
-      .map(
-        (item) =>
-          `<button type="button" class="yt-ds-swatch" data-target="${target}" data-color="${item.color}" style="background:${item.color}" aria-label="${item.name}" aria-pressed="false" title="${item.name}"></button>`
-      )
+      .map((item) => {
+        const label = t(item.nameKey, item.fallback);
+        return `<button type="button" class="yt-ds-swatch" data-target="${target}" data-color="${item.color}" style="background:${item.color}" aria-label="${label}" aria-pressed="false" title="${label}"></button>`;
+      })
       .join('');
   }
 
@@ -1187,7 +1334,7 @@
       controlBtnEl = document.createElement('button');
       controlBtnEl.type = 'button';
       controlBtnEl.className = 'ytp-button yt-dual-subs-btn';
-      controlBtnEl.title = 'Dual Subs (clique para configurar)';
+      controlBtnEl.title = t('cc2Title', 'Dual Subs (click to configure)');
       controlBtnEl.setAttribute('aria-label', 'Dual Subs');
       controlBtnEl.setAttribute('aria-expanded', 'false');
       controlBtnEl.setAttribute('aria-controls', 'yt-ds-panel');
@@ -1216,7 +1363,7 @@
       panelEl.id = 'yt-ds-panel';
       panelEl.className = 'yt-dual-subs-panel';
       panelEl.setAttribute('role', 'dialog');
-      panelEl.setAttribute('aria-label', 'Configurações do Dual Subs');
+      panelEl.setAttribute('aria-label', t('dialogLabel', 'Dual Subs settings'));
 
       panelEl.addEventListener('click', (e) => e.stopPropagation());
       panelEl.addEventListener('keydown', (e) => {
@@ -1226,100 +1373,104 @@
           setPanelOpen(false, true);
           return;
         }
-        // Let Alt+D bubble so the global toggle shortcut keeps working inside the dialog
-        if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'd') {
+        if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyD') {
           return;
         }
-        // Prevent YouTube player hotkeys (space, k, f, arrows, numbers, c) while interacting with panel
         e.stopPropagation();
       });
 
+      // Only hardcoded constants and chrome.i18n strings are interpolated here
       panelEl.innerHTML = `
         <div class="yt-ds-header">
           <div class="yt-ds-brand">
             <span class="yt-ds-brand-pill" aria-hidden="true">CC2</span>
             <h2 class="yt-ds-title">Dual Subs</h2>
           </div>
-          <label class="yt-ds-switch" title="Ligar ou desligar (Alt+D)">
-            <input type="checkbox" id="yt-ds-enabled" aria-label="Ativar legendas duplas" />
+          <label class="yt-ds-switch" title="${t('enableTitle', 'Toggle on or off (Alt+D)')}">
+            <input type="checkbox" id="yt-ds-enabled" aria-label="${t('enableLabel', 'Enable dual subtitles')}" />
             <span class="yt-ds-switch-track"></span>
           </label>
         </div>
 
-        <div class="yt-ds-tabs" role="tablist" aria-label="Seções">
-          <button type="button" class="yt-ds-tab is-active" id="yt-ds-tab-subs" role="tab" aria-selected="true" aria-controls="yt-ds-pane-subs" data-tab="subs">Legendas</button>
-          <button type="button" class="yt-ds-tab" id="yt-ds-tab-style" role="tab" aria-selected="false" aria-controls="yt-ds-pane-style" tabindex="-1" data-tab="style">Estilo</button>
+        <div class="yt-ds-tabs" role="tablist" aria-label="${t('sectionsLabel', 'Sections')}">
+          <button type="button" class="yt-ds-tab is-active" id="yt-ds-tab-subs" role="tab" aria-selected="true" aria-controls="yt-ds-pane-subs" data-tab="subs">${t('tabSubs', 'Subtitles')}</button>
+          <button type="button" class="yt-ds-tab" id="yt-ds-tab-style" role="tab" aria-selected="false" aria-controls="yt-ds-pane-style" tabindex="-1" data-tab="style">${t('tabStyle', 'Style')}</button>
         </div>
 
         <div class="yt-ds-tab-pane is-active" id="yt-ds-pane-subs" role="tabpanel" aria-labelledby="yt-ds-tab-subs" data-pane="subs">
           <div class="yt-ds-field">
             <label class="yt-ds-label" for="yt-ds-primary">
-              <span class="yt-ds-dot-tag"><span class="yt-ds-tag-dot yt-ds-dot-1"></span>Legenda 1 (cima)</span>
+              <span class="yt-ds-dot-tag"><span class="yt-ds-tag-dot yt-ds-dot-1"></span>${t('primaryLabel', 'Subtitle 1 (top)')}</span>
             </label>
             <select id="yt-ds-primary" class="yt-ds-select"></select>
           </div>
 
           <div class="yt-ds-field">
             <label class="yt-ds-label" for="yt-ds-secondary">
-              <span class="yt-ds-dot-tag"><span class="yt-ds-tag-dot yt-ds-dot-2"></span>Legenda 2 (baixo)</span>
+              <span class="yt-ds-dot-tag"><span class="yt-ds-tag-dot yt-ds-dot-2"></span>${t('secondaryLabel', 'Subtitle 2 (bottom)')}</span>
             </label>
             <select id="yt-ds-secondary" class="yt-ds-select"></select>
           </div>
 
+          <label class="yt-ds-check-row is-subtle" for="yt-ds-ext-fallback">
+            <span>${t('extFallbackLabel', 'External translation fallback')}</span>
+            <input id="yt-ds-ext-fallback" type="checkbox" />
+          </label>
+
           <div class="yt-ds-tip yt-ds-subs-tip" role="note"></div>
 
           <div class="yt-ds-actions">
-            <button type="button" class="yt-ds-btn-secondary yt-ds-swap">${ICON_SWAP_SVG}<span>Trocar ordem</span></button>
-            <span class="yt-ds-shortcut-hint">Alt+D liga/desliga</span>
+            <button type="button" class="yt-ds-btn-secondary yt-ds-swap">${ICON_SWAP_SVG}<span>${t('swapBtn', 'Swap order')}</span></button>
+            <span class="yt-ds-shortcut-hint">${t('shortcutHint', 'Alt+D toggles')}</span>
           </div>
         </div>
 
         <div class="yt-ds-tab-pane" id="yt-ds-pane-style" role="tabpanel" aria-labelledby="yt-ds-tab-style" data-pane="style" hidden>
-          <div class="yt-ds-preview" aria-label="Prévia do estilo">
-            <span class="yt-ds-preview-line is-primary">Hello, world!</span>
-            <span class="yt-ds-preview-line is-secondary">Olá, mundo!</span>
+          <div class="yt-ds-preview" aria-label="${t('previewLabel', 'Style preview')}">
+            <span class="yt-ds-preview-line is-primary">${t('previewLine1', 'Hello, world!')}</span>
+            <span class="yt-ds-preview-line is-secondary">${t('previewLine2', 'Dual subtitles ready.')}</span>
           </div>
 
           <div class="yt-ds-style-grid">
             <div class="yt-ds-style-col yt-ds-group is-col-top">
-              <div class="yt-ds-group-title">Texto</div>
+              <div class="yt-ds-group-title">${t('groupText', 'Text')}</div>
               <div class="yt-ds-row-2 yt-ds-field">
                 <div>
-                  <label class="yt-ds-label" for="yt-ds-font">Fonte</label>
+                  <label class="yt-ds-label" for="yt-ds-font">${t('fontLabel', 'Font')}</label>
                   <select id="yt-ds-font" class="yt-ds-select">
                     <option value="roboto">Roboto</option>
-                    <option value="sans">Sem serifa</option>
+                    <option value="sans">${t('fontSans', 'Sans-serif')}</option>
                     <option value="arial">Arial</option>
                     <option value="verdana">Verdana</option>
-                    <option value="serif">Georgia</option>
-                    <option value="mono">Monoespaçada</option>
+                    <option value="serif">${t('fontSerif', 'Georgia (serif)')}</option>
+                    <option value="mono">${t('fontMono', 'Monospace')}</option>
                   </select>
                 </div>
                 <div>
-                  <label class="yt-ds-label" for="yt-ds-weight">Peso</label>
+                  <label class="yt-ds-label" for="yt-ds-weight">${t('weightLabel', 'Weight')}</label>
                   <select id="yt-ds-weight" class="yt-ds-select">
-                    <option value="400">Normal</option>
-                    <option value="500">Médio</option>
-                    <option value="700">Negrito</option>
+                    <option value="400">${t('weightNormal', 'Regular')}</option>
+                    <option value="500">${t('weightMedium', 'Medium')}</option>
+                    <option value="700">${t('weightBold', 'Bold')}</option>
                   </select>
                 </div>
               </div>
 
               <div class="yt-ds-field">
-                <label class="yt-ds-label" for="yt-ds-size1"><span class="yt-ds-size1-name">Tamanho 1</span><span class="yt-ds-label-val yt-ds-size1-val"></span></label>
+                <label class="yt-ds-label" for="yt-ds-size1"><span class="yt-ds-size1-name">Size 1</span><span class="yt-ds-label-val yt-ds-size1-val"></span></label>
                 <input id="yt-ds-size1" type="range" class="yt-ds-range" min="12" max="60" step="1" />
               </div>
 
               <div class="yt-ds-field">
-                <label class="yt-ds-label" for="yt-ds-size2"><span class="yt-ds-size2-name">Tamanho 2</span><span class="yt-ds-label-val yt-ds-size2-val"></span></label>
+                <label class="yt-ds-label" for="yt-ds-size2"><span class="yt-ds-size2-name">Size 2</span><span class="yt-ds-label-val yt-ds-size2-val"></span></label>
                 <input id="yt-ds-size2" type="range" class="yt-ds-range" min="12" max="60" step="1" />
               </div>
             </div>
 
             <div class="yt-ds-style-col yt-ds-group is-col-top">
-              <div class="yt-ds-group-title">Cores e leitura</div>
+              <div class="yt-ds-group-title">${t('groupColors', 'Colors & readability')}</div>
               <div class="yt-ds-field">
-                <label class="yt-ds-label" for="yt-ds-color1"><span class="yt-ds-color1-name">Cor 1</span></label>
+                <label class="yt-ds-label" for="yt-ds-color1"><span class="yt-ds-color1-name">Color 1</span></label>
                 <div class="yt-ds-color-row">
                   <input id="yt-ds-color1" type="color" class="yt-ds-color-input" />
                   ${buildSwatchesHtml(PRIMARY_SWATCHES, 'primary')}
@@ -1327,7 +1478,7 @@
               </div>
 
               <div class="yt-ds-field">
-                <label class="yt-ds-label" for="yt-ds-color2"><span class="yt-ds-color2-name">Cor 2</span></label>
+                <label class="yt-ds-label" for="yt-ds-color2"><span class="yt-ds-color2-name">Color 2</span></label>
                 <div class="yt-ds-color-row">
                   <input id="yt-ds-color2" type="color" class="yt-ds-color-input" />
                   ${buildSwatchesHtml(SECONDARY_SWATCHES, 'secondary')}
@@ -1335,13 +1486,13 @@
               </div>
 
               <div class="yt-ds-field">
-                <label class="yt-ds-label" for="yt-ds-bg"><span>Fundo</span><span class="yt-ds-label-val yt-ds-bg-val"></span></label>
+                <label class="yt-ds-label" for="yt-ds-bg"><span>${t('bgLabel', 'Background')}</span><span class="yt-ds-label-val yt-ds-bg-val"></span></label>
                 <input id="yt-ds-bg" type="range" class="yt-ds-range" min="0" max="95" step="5" />
               </div>
 
               <div class="yt-ds-field">
                 <label class="yt-ds-check-row" for="yt-ds-outline">
-                  <span>Contorno preto</span>
+                  <span>${t('outlineLabel', 'Black text outline')}</span>
                   <input id="yt-ds-outline" type="checkbox" />
                 </label>
               </div>
@@ -1351,17 +1502,17 @@
           <div class="yt-ds-tip yt-ds-style-tip" role="note"></div>
 
           <div class="yt-ds-group">
-            <div class="yt-ds-group-title">Posição</div>
+            <div class="yt-ds-group-title">${t('groupPosition', 'Position')}</div>
             <div class="yt-ds-pos-row">
               <div>
-                <label class="yt-ds-label" for="yt-ds-bottom"><span>Altura</span><span class="yt-ds-label-val yt-ds-bottom-val"></span></label>
+                <label class="yt-ds-label" for="yt-ds-bottom"><span>${t('heightLabel', 'Height')}</span><span class="yt-ds-label-val yt-ds-bottom-val"></span></label>
                 <input id="yt-ds-bottom" type="range" class="yt-ds-range" min="20" max="260" step="2" />
               </div>
               <div>
-                <label class="yt-ds-label" for="yt-ds-gap"><span>Espaço</span><span class="yt-ds-label-val yt-ds-gap-val"></span></label>
+                <label class="yt-ds-label" for="yt-ds-gap"><span>${t('gapLabel', 'Spacing')}</span><span class="yt-ds-label-val yt-ds-gap-val"></span></label>
                 <input id="yt-ds-gap" type="range" class="yt-ds-range" min="0" max="16" step="1" />
               </div>
-              <button type="button" class="yt-ds-btn-secondary yt-ds-reset" title="Restaurar estilo padrão">${ICON_RESET_SVG}<span>Restaurar</span></button>
+              <button type="button" class="yt-ds-btn-secondary yt-ds-reset" title="${t('resetBtn', 'Reset style')}">${ICON_RESET_SVG}<span>${t('resetBtnShort', 'Reset')}</span></button>
             </div>
           </div>
         </div>
@@ -1369,7 +1520,7 @@
         <div class="yt-ds-footer" role="status" aria-live="polite">
           <div class="yt-ds-status-main">
             <span class="yt-ds-status-dot" aria-hidden="true"></span>
-            <span class="yt-ds-status-text">Pronto</span>
+            <span class="yt-ds-status-text">${t('ready', 'Ready')}</span>
           </div>
           <button type="button" class="yt-ds-btn-inline yt-ds-status-action" hidden></button>
         </div>
@@ -1382,6 +1533,7 @@
       secondaryTagDotEl = panelEl.querySelector('.yt-ds-dot-2');
       subsTipEl = panelEl.querySelector('.yt-ds-subs-tip');
       styleTipEl = panelEl.querySelector('.yt-ds-style-tip');
+      extFallbackEl = panelEl.querySelector('#yt-ds-ext-fallback');
 
       size1LabelNameEl = panelEl.querySelector('.yt-ds-size1-name');
       size2LabelNameEl = panelEl.querySelector('.yt-ds-size2-name');
@@ -1443,6 +1595,12 @@
         prefs.secondaryChoice = secondarySelectEl.value;
         savePrefs();
         reloadActiveCues();
+      });
+
+      extFallbackEl.addEventListener('change', () => {
+        prefs.allowExternalFallback = extFallbackEl.checked;
+        savePrefs();
+        reloadActiveCues(false);
       });
 
       panelEl.querySelector('.yt-ds-swap').addEventListener('click', () => {
@@ -1540,29 +1698,31 @@
           ...DEFAULT_PREFS,
           enabled: prefs.enabled,
           primaryChoice: prefs.primaryChoice,
-          secondaryChoice: prefs.secondaryChoice
+          secondaryChoice: prefs.secondaryChoice,
+          allowExternalFallback: prefs.allowExternalFallback
         };
         savePrefs();
         refreshPanelUI();
 
+        const undoLabel = t('undoBtn', 'Undo');
         clearTimeout(undoTimer);
-        setStatus('Estilo restaurado para o padrão.', 'idle', 'Desfazer', () => {
+        setStatus(t('statusResetDone', 'Default style applied.'), 'idle', undoLabel, () => {
           if (!undoStyleSnapshot) return;
           prefs = { ...undoStyleSnapshot };
           undoStyleSnapshot = null;
           clearTimeout(undoTimer);
           savePrefs();
           refreshPanelUI();
-          setStatus('Estilo anterior restaurado.', 'ok');
+          setStatus(t('statusUndoDone', 'Previous style restored.'), 'ok');
+          setTimeout(() => {
+            if (!undoStyleSnapshot) updateActiveStatusLabel();
+          }, 2500);
         });
 
         undoTimer = setTimeout(() => {
           undoStyleSnapshot = null;
-          if (statusActionBtnEl && statusActionBtnEl.textContent === 'Desfazer') {
-            const activeCount = (slotHasContent(slots.primary) ? 1 : 0) + (slotHasContent(slots.secondary) ? 1 : 0);
-            if (activeCount === 2) setStatus('2 legendas ativas', 'ok');
-            else if (activeCount === 1) setStatus('1 legenda ativa', 'ok');
-            else setStatus('Pronto', 'idle');
+          if (statusActionBtnEl && statusActionBtnEl.textContent === undoLabel) {
+            updateActiveStatusLabel();
           }
         }, 6000);
       });
@@ -1580,10 +1740,16 @@
     }
   });
 
-  // Keyboard shortcut: Alt+D toggles dual subtitles on/off
+  // Global Escape closes the panel even if focus moved outside it, and Alt+D uses e.code for macOS compatibility
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && panelEl && panelEl.classList.contains('is-open')) {
+      e.preventDefault();
+      setPanelOpen(false, true);
+      return;
+    }
+
     if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    if (e.key.toLowerCase() !== 'd') return;
+    if (e.code !== 'KeyD') return;
     const tag = e.target?.tagName?.toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return;
 
@@ -1595,11 +1761,13 @@
   });
 
   async function handleNavigation() {
+    const seq = ++navSeq;
     const vid = getVideoIdFromUrl();
     if (!vid) {
       currentVideoId = null;
       slots.primary = makeEmptySlot();
       slots.secondary = makeEmptySlot();
+      stopLoop();
       applyVisualStyles();
       return;
     }
@@ -1607,6 +1775,7 @@
     if (vid === currentVideoId && currentData.tracks?.length) {
       ensureUI();
       refreshPanelUI();
+      ensureLoop();
       return;
     }
 
@@ -1619,12 +1788,17 @@
     translationCache.clear();
 
     for (let i = 0; i < 10; i++) {
+      if (seq !== navSeq) return;
       if (ensureUI()) break;
       await new Promise((r) => setTimeout(r, 300));
     }
+    if (seq !== navSeq) return;
 
-    setStatus('Lendo legendas do vídeo...', 'loading');
-    currentData = await fetchTracksWithRetry(vid);
+    setStatus(t('statusReading', 'Reading video subtitles...'), 'loading');
+    const fetched = await fetchTracksWithRetry(vid);
+    if (seq !== navSeq) return;
+
+    currentData = fetched;
     ensureUI();
     refreshPanelUI();
     await reloadActiveCues();
@@ -1633,7 +1807,7 @@
   async function init() {
     await loadPrefs();
 
-    if (chrome?.storage?.onChanged) {
+    if (isRuntimeAlive() && chrome?.storage?.onChanged) {
       chrome.storage.onChanged.addListener((changes, area) => {
         if (area !== 'local' || !changes[STORAGE_KEY]) return;
         const next = mergePrefs(changes[STORAGE_KEY].newValue);
@@ -1641,7 +1815,8 @@
         const needReload =
           next.enabled !== prefs.enabled ||
           next.primaryChoice !== prefs.primaryChoice ||
-          next.secondaryChoice !== prefs.secondaryChoice;
+          next.secondaryChoice !== prefs.secondaryChoice ||
+          next.allowExternalFallback !== prefs.allowExternalFallback;
         prefs = next;
         refreshPanelUI();
         if (needReload) reloadActiveCues();
@@ -1649,7 +1824,7 @@
     }
 
     window.addEventListener('message', (event) => {
-      if (event.source !== window || !event.data) return;
+      if (event.source !== window || event.origin !== window.location.origin || !event.data) return;
       if (event.data.type !== TOKEN_EVENT_TYPE) return;
       if (!prefs.enabled || !currentVideoId) return;
       if (event.data.videoId && event.data.videoId !== currentVideoId) return;
@@ -1660,7 +1835,7 @@
         (prefs.primaryChoice !== 'none' && !slotHasContent(slots.primary)) ||
         (prefs.secondaryChoice !== 'none' && !slotHasContent(slots.secondary));
 
-      if (missingAny && now - lastTokenRetryAt > 1500) {
+      if (missingAny && now - lastTokenRetryAt > 2000) {
         lastTokenRetryAt = now;
         reloadActiveCues(false);
       }
@@ -1670,10 +1845,6 @@
       handleNavigation();
     });
     handleNavigation();
-
-    if (!rafId) {
-      rafId = requestAnimationFrame(updateSubtitleFrame);
-    }
   }
 
   init();

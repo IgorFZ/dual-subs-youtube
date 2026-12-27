@@ -349,7 +349,7 @@
   pointer-events: none;
 }
 
-/* Balanced 2-column landscape layout for Estilo (zero scroll) */
+/* Balanced 2-column landscape layout for Style (zero scroll) */
 .yt-ds-style-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -361,11 +361,21 @@
   min-width: 0;
 }
 
-@media (max-width: 460px) {
+.yt-dual-subs-panel {
+  container-type: inline-size;
+}
+
+@container (max-width: 420px) {
   .yt-ds-style-grid {
     grid-template-columns: 1fr;
     gap: 12px;
   }
+}
+
+.yt-ds-check-row.is-subtle {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--ds-muted);
 }
 
 .yt-ds-group {

@@ -2,27 +2,26 @@
 
 *Last updated: December 27, 2026*
 
-**Dual Subs for YouTube** is an open-source browser extension designed solely to display two subtitle tracks simultaneously inside the YouTube video player.
+**Dual Subs for YouTube** is an independent, open-source browser extension designed solely to display two subtitle tracks simultaneously inside the desktop YouTube video player. It is **not affiliated with, endorsed by, or sponsored by YouTube or Google LLC**.
 
 ## 1. Data Collection & Tracking
-- **We do not collect, store, sell, or share personal information.**
-- **No analytics, no telemetry, no advertising, no user accounts, and no developer-owned backend servers.**
+- **We do not operate any backend server, analytics, telemetry, user accounts, or advertising.**
+- We do not sell, rent, or transfer user data for advertising, profiling, or creditworthiness purposes.
 
 ## 2. Local Storage
-Your extension preferences (selected languages, font family, font size, colors, background opacity, outline, spacing, height, and enabled state) are stored **exclusively on your device** using `chrome.storage.local`. This data never leaves your browser through our extension.
+Your extension preferences (selected languages, font family, font sizes, colors, background opacity, outline, spacing, height, external translation fallback toggle, and enabled state) are stored **exclusively on your device** via `chrome.storage.local`.
 
-## 3. Third-Party Network Requests
-To provide dual subtitles, the extension makes requests only to:
-1. **YouTube (`youtube.com`)**: reads caption track metadata and fetches subtitle text for the video you are currently watching, reusing your browser's existing YouTube player session.
-2. **Google Translate (`translate.googleapis.com`)**: **only when** YouTube's built-in auto-translation endpoint is unavailable or rate-limited (e.g., `HTTP 429`), the extension sends short batches of subtitle cue text (without user identifiers, browsing history, or account cookies) to translate them on demand for display.
+## 3. Network Requests & Third-Party Services
+1. **YouTube (`https://www.youtube.com`)**: reads caption track metadata and fetches subtitle text for the video you are currently watching, using same-origin requests within your existing YouTube player session. YouTube cookies stay strictly on `https://www.youtube.com`.
+2. **Google Translate (`https://translate.googleapis.com/translate_a/*`)**: when the user keeps **External translation fallback** enabled (default: on, toggleable inside the `CC²` panel) and YouTube's built-in auto-translation track fails to load (e.g., `HTTP 429`, empty response, timeout, or error), the extension sends short batches of subtitle cue text via internal extension messaging (`background.js`) with `credentials: "omit"` and `referrerPolicy: "no-referrer"` solely to display the requested translation. Standard HTTP metadata (IP address, User-Agent, source/target language codes) and the subtitle text itself reach Google servers under Google's Privacy Policy.
 
 ## 4. Permissions Explained
-- **`storage`**: saves your subtitle and style preferences locally.
-- **`*://*.youtube.com/*`**: injects the subtitle overlay and in-player `CC²` controls into YouTube video pages.
-- **`https://translate.googleapis.com/*`**: used only as a fallback translator when YouTube's own auto-translation endpoint fails or returns `HTTP 429`.
+- **`storage`**: saves your subtitle and style preferences locally on your device.
+- **`https://translate.googleapis.com/translate_a/*`**: used for the toggleable external translation fallback when YouTube's own auto-translation track fails to load.
+- **Content script (`https://www.youtube.com/*`)**: injects the subtitle overlay and `CC²` controls on desktop YouTube pages.
 
 ## 5. Contact & Source Code
-The full source code is publicly auditable on GitHub:
+Full source code is publicly auditable under the MIT License:
 https://github.com/IgorFZ/dual-subs-youtube
 
 For privacy questions, open an issue in the repository above.
@@ -33,27 +32,26 @@ For privacy questions, open an issue in the repository above.
 
 *Última atualização: 27 de dezembro de 2026*
 
-O **Dual Subs for YouTube** é uma extensão open-source criada exclusivamente para exibir duas legendas simultâneas dentro do player de vídeos do YouTube.
+O **Dual Subs for YouTube** é uma extensão independente e open-source criada exclusivamente para exibir duas legendas simultâneas no player desktop do YouTube. **Não é afiliada, endossada ou patrocinada pelo YouTube ou pelo Google LLC.**
 
 ## 1. Coleta de dados e rastreamento
-- **Não coletamos, armazenamos, vendemos ou compartilhamos dados pessoais.**
-- **Sem analytics, sem telemetria, sem anúncios, sem login e sem servidor próprio.**
+- **Não operamos servidor próprio, analytics, telemetria, login ou anúncios.**
+- Não vendemos, alugamos nem transferimos dados pessoais para publicidade ou criação de perfil.
 
 ## 2. Armazenamento local
-Suas preferências (idiomas escolhidos, fonte, tamanho, cores, opacidade do fundo, contorno, espaçamento, altura e estado ativo/desativado) ficam salvas **apenas no seu navegador**, via `chrome.storage.local`.
+Suas preferências (idiomas escolhidos, fonte, tamanhos, cores, opacidade do fundo, contorno, espaçamento, altura, opção de tradução externa de fallback e estado ativo/desativado) ficam salvas **apenas no seu navegador**, via `chrome.storage.local`.
 
-## 3. Requisições a terceiros
-Para exibir as legendas duplas, a extensão se comunica apenas com:
-1. **YouTube (`youtube.com`)**: lê as faixas de legenda e baixa os textos do vídeo que você está assistindo, reaproveitando a sessão do próprio player.
-2. **Google Translate (`translate.googleapis.com`)**: **somente quando** a tradução automática nativa do YouTube está indisponível ou em limite de requisições (`HTTP 429`), envia pequenos lotes do texto das falas próximas ao ponto de reprodução (sem cookies de conta, histórico ou identificadores pessoais) para exibir a tradução.
+## 3. Requisições de rede e terceiros
+1. **YouTube (`https://www.youtube.com`)**: lê os metadados das faixas de legenda e busca os textos do vídeo atual em requisições `same-origin` na sua própria sessão do YouTube (cookies permanecem apenas em `https://www.youtube.com`).
+2. **Google Translate (`https://translate.googleapis.com/translate_a/*`)**: enquanto a opção **Tradução externa (fallback)** estiver ativa (pode ser desativada no painel `CC²`) e a tradução automática nativa do YouTube falhar (ex.: `HTTP 429`, resposta vazia, timeout ou erro), pequenos lotes do texto das falas próximas ao ponto de reprodução são enviados via `background.js` com `credentials: "omit"` e `referrerPolicy: "no-referrer"`, apenas para exibir a tradução. Metadados HTTP padrão (IP, User-Agent, par de idiomas) e o texto enviado chegam aos servidores do Google sob a Política de Privacidade do Google.
 
 ## 4. Permissões
 - **`storage`**: salva suas configurações localmente.
-- **`*://*.youtube.com/*`**: exibe as duas legendas e o botão **`CC²`** dentro do player do YouTube.
-- **`https://translate.googleapis.com/*`**: tradução de fallback quando o endpoint nativo do YouTube falha ou retorna `HTTP 429`.
+- **`https://translate.googleapis.com/translate_a/*`**: usada apenas pelo fallback opcional de tradução externa.
+- **Content script (`https://www.youtube.com/*`)**: exibe as duas legendas e o botão **`CC²`** nas páginas desktop do YouTube.
 
 ## 5. Contato e código-fonte
-Código público e auditável:
+Código público e auditável sob licença MIT:
 https://github.com/IgorFZ/dual-subs-youtube
 
 Em caso de dúvidas, abra uma issue no repositório.

@@ -1,9 +1,6 @@
 (() => {
   'use strict';
 
-  if (window.__ytDualSubsInjected) return;
-  window.__ytDualSubsInjected = true;
-
   const REQ_TYPE = 'YT_DUAL_SUBS_REQUEST_TRACKS';
   const RES_TYPE = 'YT_DUAL_SUBS_TRACKS_DATA';
   const FETCH_REQ_TYPE = 'YT_DUAL_SUBS_FETCH_TEXT';
@@ -11,7 +8,7 @@
   const TOKEN_EVENT_TYPE = 'YT_DUAL_SUBS_TOKEN_CAPTURED';
   const TRIGGER_REQ_TYPE = 'YT_DUAL_SUBS_TRIGGER_NATIVE';
 
-  const TIMEDTEXT_PATH = '/api/timedtext';
+  const ALLOWED_FMTS = new Set(['', 'json3', 'srv3', 'vtt']);
   const AUTH_PARAM_KEYS = [
     'pot',
     'potc',
@@ -30,20 +27,46 @@
     'hl'
   ];
 
-  // Keep references to unpatched browser APIs to avoid recursive interception
+  // Avoid leaking a mutable global flag that page scripts could pre-set
+  const INSTALL_SYMBOL = Symbol.for('yt.dual.subs.injected.v1');
+  if (window[INSTALL_SYMBOL]) return;
+  try {
+    Object.defineProperty(window, INSTALL_SYMBOL, { value: true, enumerable: false, configurable: false });
+  } catch (_) {
+    return;
+  }
+
   const originalFetch = window.fetch.bind(window);
   const originalXhrOpen = XMLHttpRequest.prototype.open;
   const originalXhrSend = XMLHttpRequest.prototype.send;
+  const xhrUrls = new WeakMap();
 
-  // Map<videoId, { url, params, timestamp }>
   const capturedByVideo = new Map();
-  // Map<signatureKey, { text, status, url, timestamp }>
   const capturedResponses = new Map();
+  const lastTriggerByVideo = new Map();
+
+  function isValidTimedtextUrl(rawUrl) {
+    try {
+      const u = new URL(rawUrl, window.location.origin);
+      return (
+        u.protocol === 'https:' &&
+        u.origin === window.location.origin &&
+        u.hostname === 'www.youtube.com' &&
+        u.pathname === '/api/timedtext'
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function postSameOrigin(message) {
+    window.postMessage(message, window.location.origin);
+  }
 
   function buildTrackKey(urlStr) {
+    if (!isValidTimedtextUrl(urlStr)) return null;
     try {
       const u = new URL(urlStr, window.location.origin);
-      if (!u.pathname.includes(TIMEDTEXT_PATH)) return null;
       const v = u.searchParams.get('v') || '';
       if (!v) return null;
       const lang = (u.searchParams.get('lang') || '').toLowerCase();
@@ -57,16 +80,14 @@
   }
 
   function recordCapturedUrl(urlStr, notify = true) {
+    if (!isValidTimedtextUrl(urlStr)) return;
     try {
       const u = new URL(urlStr, window.location.origin);
-      if (!u.pathname.includes(TIMEDTEXT_PATH)) return;
       const v = u.searchParams.get('v');
       if (!v) return;
 
       const hasPot = Boolean(u.searchParams.get('pot'));
       const prev = capturedByVideo.get(v);
-
-      // Prefer a URL that contains a valid PO token (`pot`)
       if (prev && prev.hasPot && !hasPot) return;
 
       const authParams = {};
@@ -88,18 +109,13 @@
       });
 
       if (notify && isNewToken) {
-        window.postMessage(
-          { type: TOKEN_EVENT_TYPE, videoId: v, hasPot: true },
-          '*'
-        );
+        postSameOrigin({ type: TOKEN_EVENT_TYPE, videoId: v, hasPot: true });
       }
-    } catch (_) {
-      // Ignore malformed URLs
-    }
+    } catch (_) {}
   }
 
   function recordCapturedResponse(urlStr, text, status) {
-    if (!text || !text.trim()) return;
+    if (!text || !text.trim() || !isValidTimedtextUrl(urlStr)) return;
     const key = buildTrackKey(urlStr);
     if (!key) return;
     capturedResponses.set(key, {
@@ -108,7 +124,6 @@
       url: urlStr,
       timestamp: Date.now()
     });
-    // Trim cache lightly
     if (capturedResponses.size > 40) {
       const oldestKey = capturedResponses.keys().next().value;
       if (oldestKey) capturedResponses.delete(oldestKey);
@@ -116,22 +131,21 @@
   }
 
   function scanPerformanceEntries(videoId) {
+    if (!videoId) return;
     try {
       const entries = performance.getEntriesByType('resource');
       for (let i = entries.length - 1; i >= 0; i--) {
         const name = entries[i]?.name || '';
-        if (!name.includes(TIMEDTEXT_PATH)) continue;
-        if (videoId && !name.includes(`v=${videoId}`)) continue;
+        if (!isValidTimedtextUrl(name)) continue;
+        const u = new URL(name, window.location.origin);
+        if (u.searchParams.get('v') !== videoId) continue;
         recordCapturedUrl(name, false);
         const cap = capturedByVideo.get(videoId);
         if (cap && cap.hasPot) break;
       }
-    } catch (_) {
-      // Ignore if Performance API unavailable
-    }
+    } catch (_) {}
   }
 
-  // Hook window.fetch early (document_start)
   window.fetch = async function (...args) {
     let urlString = '';
     try {
@@ -140,7 +154,7 @@
       else if (resource instanceof URL) urlString = resource.toString();
       else if (resource && typeof resource.url === 'string') urlString = resource.url;
 
-      if (urlString && urlString.includes(TIMEDTEXT_PATH)) {
+      if (urlString && isValidTimedtextUrl(urlString)) {
         recordCapturedUrl(urlString, true);
       }
     } catch (_) {}
@@ -148,7 +162,7 @@
     const response = await originalFetch(...args);
 
     try {
-      if (urlString && urlString.includes(TIMEDTEXT_PATH) && response.ok) {
+      if (urlString && isValidTimedtextUrl(urlString) && response.ok) {
         const clone = response.clone();
         clone.text().then((txt) => {
           recordCapturedResponse(urlString, txt, response.status);
@@ -160,13 +174,14 @@
     return response;
   };
 
-  // Hook XMLHttpRequest early (YouTube player mostly uses XHR for timedtext)
   XMLHttpRequest.prototype.open = function (method, url, ...rest) {
     try {
       const urlString = typeof url === 'string' ? url : String(url || '');
-      this.__ytDsUrl = urlString;
-      if (urlString.includes(TIMEDTEXT_PATH)) {
+      if (isValidTimedtextUrl(urlString)) {
+        xhrUrls.set(this, urlString);
         recordCapturedUrl(urlString, true);
+      } else {
+        xhrUrls.delete(this);
       }
     } catch (_) {}
     return originalXhrOpen.call(this, method, url, ...rest);
@@ -174,8 +189,8 @@
 
   XMLHttpRequest.prototype.send = function (...args) {
     try {
-      const urlString = this.__ytDsUrl || '';
-      if (urlString.includes(TIMEDTEXT_PATH)) {
+      const urlString = xhrUrls.get(this);
+      if (urlString) {
         this.addEventListener('load', () => {
           try {
             if (this.status >= 200 && this.status < 300) {
@@ -195,7 +210,7 @@
     const params = new URLSearchParams(window.location.search);
     const v = params.get('v');
     if (v) return v;
-    const match = window.location.pathname.match(/\/(?:shorts|embed)\/([^/?]+)/);
+    const match = window.location.pathname.match(/\/embed\/([^/?]+)/);
     return match ? match[1] : null;
   }
 
@@ -218,7 +233,6 @@
 
     const respVideoId = playerResponse?.videoDetails?.videoId || null;
 
-    // Avoid returning stale playerResponse data right after SPA navigation
     if (urlVideoId && respVideoId && urlVideoId !== respVideoId) {
       return {
         videoId: urlVideoId,
@@ -236,28 +250,31 @@
     const rawTracks = Array.isArray(renderer?.captionTracks) ? renderer.captionTracks : [];
     const rawLangs = Array.isArray(renderer?.translationLanguages) ? renderer.translationLanguages : [];
 
-    const tracks = rawTracks.map((t) => ({
-      baseUrl: t.baseUrl || '',
-      languageCode: t.languageCode || '',
-      vssId: t.vssId || '',
-      kind: t.kind || '',
-      nameParam: '',
-      isTranslatable: Boolean(t.isTranslatable),
-      name:
-        t.name?.simpleText ||
-        (Array.isArray(t.name?.runs) ? t.name.runs.map((r) => r.text).join('') : '') ||
-        t.languageCode ||
-        'Legenda'
-    }));
+    const tracks = rawTracks
+      .filter((t) => typeof t?.baseUrl === 'string' && isValidTimedtextUrl(t.baseUrl))
+      .map((t) => ({
+        baseUrl: t.baseUrl,
+        languageCode: typeof t.languageCode === 'string' ? t.languageCode : '',
+        vssId: typeof t.vssId === 'string' ? t.vssId : '',
+        kind: typeof t.kind === 'string' ? t.kind : '',
+        isTranslatable: Boolean(t.isTranslatable),
+        name:
+          t.name?.simpleText ||
+          (Array.isArray(t.name?.runs) ? t.name.runs.map((r) => r.text || '').join('') : '') ||
+          t.languageCode ||
+          'Subtitles'
+      }));
 
-    const translationLanguages = rawLangs.map((l) => ({
-      languageCode: l.languageCode || '',
-      name:
-        l.languageName?.simpleText ||
-        (Array.isArray(l.languageName?.runs) ? l.languageName.runs.map((r) => r.text).join('') : '') ||
-        l.languageCode ||
-        ''
-    })).filter((l) => l.languageCode && l.name);
+    const translationLanguages = rawLangs
+      .map((l) => ({
+        languageCode: typeof l.languageCode === 'string' ? l.languageCode : '',
+        name:
+          l.languageName?.simpleText ||
+          (Array.isArray(l.languageName?.runs) ? l.languageName.runs.map((r) => r.text || '').join('') : '') ||
+          l.languageCode ||
+          ''
+      }))
+      .filter((l) => l.languageCode && l.name);
 
     const cap = finalVid ? capturedByVideo.get(finalVid) : null;
 
@@ -271,6 +288,7 @@
   }
 
   function buildAuthenticatedCandidates(rawUrl, fmt) {
+    if (!isValidTimedtextUrl(rawUrl)) return [];
     const candidates = [];
     const target = new URL(rawUrl, window.location.origin);
     const v = target.searchParams.get('v') || getVideoIdFromUrl();
@@ -282,8 +300,7 @@
     if (v) scanPerformanceEntries(v);
     const cap = v ? capturedByVideo.get(v) : null;
 
-    // 1. Best case: same source track as captured native URL (preserves signature + pot + client params)
-    if (cap && cap.url) {
+    if (cap && cap.url && isValidTimedtextUrl(cap.url)) {
       const sameSource =
         cap.lang === targetLang &&
         cap.kind === targetKind &&
@@ -299,7 +316,6 @@
       }
     }
 
-    // 2. Track's baseUrl enriched with captured PO token & client context params
     if (cap && cap.authParams && Object.keys(cap.authParams).length) {
       const enriched = new URL(target.toString());
       for (const [k, val] of Object.entries(cap.authParams)) {
@@ -312,21 +328,29 @@
       candidates.push(enriched.toString());
     }
 
-    // 3. Raw baseUrl as fallback (works on videos without exp=xpe / pot enforcement)
     const plain = new URL(target.toString());
     if (fmt) plain.searchParams.set('fmt', fmt);
     else plain.searchParams.delete('fmt');
     candidates.push(plain.toString());
 
-    return [...new Set(candidates)];
+    return [...new Set(candidates)].filter(isValidTimedtextUrl);
   }
 
   async function triggerNativeCaptions(videoId, preferredTrack) {
-    if (videoId) scanPerformanceEntries(videoId);
-    const existing = videoId ? capturedByVideo.get(videoId) : null;
+    if (typeof videoId !== 'string' || !videoId) return { ok: false, hasPot: false };
+    scanPerformanceEntries(videoId);
+    const existing = capturedByVideo.get(videoId);
     if (existing && existing.hasPot) {
       return { ok: true, hasPot: true };
     }
+
+    // Rate-limit programmatic toggling to prevent spam from page scripts
+    const now = Date.now();
+    const prev = lastTriggerByVideo.get(videoId) || 0;
+    if (now - prev < 4000) {
+      return { ok: false, hasPot: false };
+    }
+    lastTriggerByVideo.set(videoId, now);
 
     const player = document.getElementById('movie_player');
     if (!player) return { ok: false, hasPot: false };
@@ -337,46 +361,28 @@
       }
 
       if (typeof player.setOption === 'function') {
-        // Read current native track (empty object if CC is off)
         let currentTrack = null;
         try {
           currentTrack = player.getOption('captions', 'track');
         } catch (_) {}
 
-        const matchesCurrent =
-          currentTrack &&
-          currentTrack.languageCode &&
-          (!preferredTrack ||
-            (currentTrack.languageCode === preferredTrack.languageCode &&
-              (currentTrack.kind || '') === (preferredTrack.kind || '')));
-
-        const desired = matchesCurrent
-          ? currentTrack
-          : preferredTrack
-            ? {
-                languageCode: preferredTrack.languageCode,
-                ...(preferredTrack.kind ? { kind: preferredTrack.kind } : {})
-              }
-            : currentTrack && currentTrack.languageCode
-              ? currentTrack
-              : null;
-
-        if (desired) {
-          // Force player to re-issue /api/timedtext so our hook captures the PO token
+        const hasValidCurrent = Boolean(currentTrack && currentTrack.languageCode);
+        if (hasValidCurrent) {
           player.setOption('captions', 'track', {});
           await new Promise((r) => setTimeout(r, 80));
-          player.setOption('captions', 'track', desired);
-        } else if (typeof player.toggleSubtitles === 'function') {
-          player.toggleSubtitles();
-          await new Promise((r) => setTimeout(r, 120));
+          player.setOption('captions', 'track', currentTrack);
+        } else if (preferredTrack && typeof preferredTrack.languageCode === 'string') {
+          player.setOption('captions', 'track', {
+            languageCode: preferredTrack.languageCode,
+            ...(preferredTrack.kind ? { kind: preferredTrack.kind } : {})
+          });
         }
       }
     } catch (_) {}
 
-    // Wait up to 2.5s for the intercepted /api/timedtext request with pot
     for (let i = 0; i < 10; i++) {
-      if (videoId) scanPerformanceEntries(videoId);
-      const cap = videoId ? capturedByVideo.get(videoId) : null;
+      scanPerformanceEntries(videoId);
+      const cap = capturedByVideo.get(videoId);
       if (cap && cap.hasPot) return { ok: true, hasPot: true };
       await new Promise((r) => setTimeout(r, 250));
     }
@@ -384,25 +390,34 @@
     return { ok: false, hasPot: false };
   }
 
-  async function handleFetchText(rawUrl, fmt) {
+  async function handleFetchText(rawUrl, rawFmt) {
+    if (typeof rawUrl !== 'string' || !isValidTimedtextUrl(rawUrl)) {
+      return { ok: false, status: 400, text: '', error: 'Invalid URL' };
+    }
+
+    const fmt = typeof rawFmt === 'string' && ALLOWED_FMTS.has(rawFmt) ? rawFmt : 'json3';
     const key = buildTrackKey(rawUrl);
 
-    // Return already-captured native player response immediately (zero extra network call)
     if (key && capturedResponses.has(key)) {
       const hit = capturedResponses.get(key);
-      // Prefer json3 if caller asked for it or accept cached text (content.js parses both json3 and XML)
       if (hit.text && hit.text.trim()) {
         return { ok: true, status: hit.status, text: hit.text, source: 'cache' };
       }
     }
 
-    const candidates = buildAuthenticatedCandidates(rawUrl, fmt);
+    let candidates = [];
+    try {
+      candidates = buildAuthenticatedCandidates(rawUrl, fmt);
+    } catch (_) {
+      return { ok: false, status: 400, text: '', error: 'Invalid URL' };
+    }
+
     let lastStatus = 0;
     let lastError = '';
 
     for (const candidateUrl of candidates) {
       try {
-        const res = await originalFetch(candidateUrl, { credentials: 'include' });
+        const res = await originalFetch(candidateUrl, { credentials: 'same-origin' });
         lastStatus = res.status;
         if (res.ok) {
           const text = await res.text();
@@ -411,66 +426,58 @@
             return { ok: true, status: res.status, text, source: 'fetch' };
           }
         } else if (res.status === 429) {
-          return { ok: false, status: 429, text: '', error: 'HTTP 429 (rate limit)' };
+          return { ok: false, status: 429, text: '', error: 'HTTP 429' };
         }
       } catch (err) {
         lastError = String(err || 'fetch error');
       }
     }
 
-    const v = (() => {
-      try { return new URL(rawUrl, window.location.origin).searchParams.get('v'); } catch (_) { return null; }
-    })();
-    const cap = v ? capturedByVideo.get(v) : null;
+    let cap = null;
+    try {
+      const v = new URL(rawUrl, window.location.origin).searchParams.get('v');
+      cap = v ? capturedByVideo.get(v) : null;
+    } catch (_) {}
 
     return {
       ok: false,
       status: lastStatus,
       text: '',
       hasPot: Boolean(cap && cap.hasPot),
-      error: lastError || (lastStatus === 200 ? 'Resposta vazia (sem token PO)' : `HTTP ${lastStatus}`)
+      error: lastError || (lastStatus === 200 ? 'empty token' : `HTTP ${lastStatus}`)
     };
   }
 
   window.addEventListener('message', async (event) => {
-    if (event.source !== window || !event.data) return;
+    if (event.source !== window || event.origin !== window.location.origin || !event.data) return;
 
     if (event.data.type === REQ_TYPE) {
       const payload = extractCaptionData();
-      window.postMessage(
-        {
-          type: RES_TYPE,
-          requestId: event.data.requestId,
-          payload
-        },
-        '*'
-      );
+      postSameOrigin({
+        type: RES_TYPE,
+        requestId: event.data.requestId,
+        payload
+      });
       return;
     }
 
     if (event.data.type === TRIGGER_REQ_TYPE) {
       const result = await triggerNativeCaptions(event.data.videoId, event.data.track || null);
-      window.postMessage(
-        {
-          type: TRIGGER_REQ_TYPE + '_RESULT',
-          requestId: event.data.requestId,
-          ...result
-        },
-        '*'
-      );
+      postSameOrigin({
+        type: TRIGGER_REQ_TYPE + '_RESULT',
+        requestId: event.data.requestId,
+        ...result
+      });
       return;
     }
 
-    if (event.data.type === FETCH_REQ_TYPE && event.data.url) {
+    if (event.data.type === FETCH_REQ_TYPE && typeof event.data.url === 'string') {
       const result = await handleFetchText(event.data.url, event.data.fmt ?? 'json3');
-      window.postMessage(
-        {
-          type: FETCH_RES_TYPE,
-          requestId: event.data.requestId,
-          ...result
-        },
-        '*'
-      );
+      postSameOrigin({
+        type: FETCH_RES_TYPE,
+        requestId: event.data.requestId,
+        ...result
+      });
     }
   });
 })();
